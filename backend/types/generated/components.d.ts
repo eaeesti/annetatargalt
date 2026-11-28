@@ -379,13 +379,11 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     charitiesConfirmText: Schema.Attribute.String;
     charitiesText: Schema.Attribute.Text;
     charitiesTitle: Schema.Attribute.String;
-    chooseAmountText: Schema.Attribute.String;
     chooseCauseText: Schema.Attribute.String;
     chooseCharityText: Schema.Attribute.String;
     chooseOrganizationsText: Schema.Attribute.String;
     companyCodeText: Schema.Attribute.String;
     companyNameText: Schema.Attribute.String;
-    confirmText: Schema.Attribute.String;
     dedicateDonationText: Schema.Attribute.String;
     dedicationEmailText: Schema.Attribute.String;
     dedicationMessageText: Schema.Attribute.String;
@@ -402,16 +400,12 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     idCodeDescription: Schema.Attribute.String;
     idCodeErrorText: Schema.Attribute.String;
     idCodeText: Schema.Attribute.String;
-    informationText: Schema.Attribute.String;
     lastNameText: Schema.Attribute.String;
     learnMoreText: Schema.Attribute.String;
-    letExpertsChooseText: Schema.Attribute.String;
-    lockText: Schema.Attribute.String;
     newsletterText: Schema.Attribute.RichText;
     nextButtonText: Schema.Attribute.String;
     notChosenText: Schema.Attribute.String;
     nothingChosenText: Schema.Attribute.String;
-    oneTimeDonationSummary: Schema.Attribute.RichText;
     otherAmountOptionText: Schema.Attribute.String;
     otherAmountText: Schema.Attribute.String;
     otherBankText: Schema.Attribute.String;
@@ -425,7 +419,6 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     paymentTitle: Schema.Attribute.String;
     recommendedText: Schema.Attribute.String;
     recurringDonationGuide: Schema.Attribute.RichText;
-    recurringDonationSummary: Schema.Attribute.RichText;
     recurringDonationText: Schema.Attribute.String;
     requiredFieldText: Schema.Attribute.String;
     resetSplitText: Schema.Attribute.String;
@@ -433,15 +426,11 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     specifyCharitiesText: Schema.Attribute.String;
     splitEvenlyText: Schema.Attribute.String;
     splitHintText: Schema.Attribute.String;
-    stepText: Schema.Attribute.String;
     stillNeededText: Schema.Attribute.String;
     supportOptionDescription: Schema.Attribute.Text;
     supportOptionText: Schema.Attribute.String;
     termsNeededText: Schema.Attribute.String;
     termsText: Schema.Attribute.RichText;
-    tipCheckboxText: Schema.Attribute.String;
-    tipText: Schema.Attribute.RichText;
-    tipTitle: Schema.Attribute.String;
     title: Schema.Attribute.String;
   };
 }

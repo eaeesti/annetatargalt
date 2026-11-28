@@ -141,25 +141,16 @@
     "newsletterText": {
       "type": "richtext"
     },
-    "chooseAmountText": {
-      "type": "string"
-    },
     "otherAmountOptionText": {
       "type": "string"
     },
     "donationTypeText": {
       "type": "string"
     },
-    "stepText": {
-      "type": "string"
-    },
     "backButtonText": {
       "type": "string"
     },
     "detailsText": {
-      "type": "string"
-    },
-    "confirmText": {
       "type": "string"
     },
     "paymentProviderText": {
@@ -181,12 +172,6 @@
     "otherBankText": {
       "type": "string"
     },
-    "oneTimeDonationSummary": {
-      "type": "richtext"
-    },
-    "recurringDonationSummary": {
-      "type": "richtext"
-    },
     "recurringDonationGuide": {
       "type": "richtext"
     },
@@ -196,24 +181,6 @@
       "target": "api::cause.cause"
     },
     "chooseOrganizationsText": {
-      "type": "string"
-    },
-    "informationText": {
-      "type": "string"
-    },
-    "lockText": {
-      "type": "string"
-    },
-    "letExpertsChooseText": {
-      "type": "string"
-    },
-    "tipTitle": {
-      "type": "string"
-    },
-    "tipText": {
-      "type": "richtext"
-    },
-    "tipCheckboxText": {
       "type": "string"
     },
     "donateAsCompanyText": {
