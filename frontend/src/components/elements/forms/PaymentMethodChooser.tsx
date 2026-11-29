@@ -43,14 +43,16 @@ export default function PaymentMethodChooser({
 }: PaymentMethodChooserProps) {
   return (
     <fieldset aria-labelledby="paymentMethodLabel">
-      <div className="flex flex-row gap-4">
+      {/* On one line when it fits; otherwise the label goes above the
+          options, rather than every text breaking in its own column. */}
+      <div className="flex flex-row flex-wrap gap-x-4 gap-y-1">
         <legend
           id="paymentMethodLabel"
           className="text-sm leading-6 font-medium text-slate-900"
         >
           {label}:
         </legend>
-        <div className="flex flex-row gap-4">
+        <div className="flex flex-row flex-wrap gap-x-4 gap-y-1">
           <Option
             id="paymentInitiation"
             label={paymentInitiationText}
