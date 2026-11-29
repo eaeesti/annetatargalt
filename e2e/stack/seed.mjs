@@ -127,6 +127,7 @@ function globalData(locale) {
 function emailConfigData(locale) {
   const tag = locale === "en" ? " (en)" : "";
   return {
+    senderName: TEXT.senderName,
     confirmationSubject: TEXT.confirmationSubject + tag,
     confirmationText:
       "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= summary %>",

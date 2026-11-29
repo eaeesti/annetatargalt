@@ -649,6 +649,7 @@ export interface StrapiDonationInfo {
 export interface StrapiEmailConfig {
   id: number;
   documentId: string;
+  senderName: string | null;
   confirmationSubject: string | null;
   confirmationText: string | null;
   confirmationHtml: string | null;

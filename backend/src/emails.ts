@@ -4,6 +4,7 @@ import { emailPreferencesToken } from "./utils/email-token";
 import {
   emailService,
   type EmailRecipient,
+  type EmailSender,
   type EmailTemplate,
   type MailMessage,
 } from "./strapi-internals";
@@ -89,8 +90,29 @@ async function findLogo(strapi: Core.Strapi, locale: Locale) {
 type Logo = Awaited<ReturnType<typeof findLogo>>;
 
 interface FrameTexts {
+  senderName?: string | null;
   footerText?: string | null;
   preferencesLinkText?: string | null;
+}
+
+/**
+ * Who every email is from: the email plugin's address, with the email
+ * config's sender name, which inboxes show in its place. Without a name,
+ * Gmail makes one up from the address, as "Info" for info@. An address that
+ * already has a name, as `Name <info@…>`, is left as it is.
+ */
+export function emailSender(
+  strapi: Core.Strapi,
+  emailConfig: Pick<FrameTexts, "senderName"> | null,
+): EmailSender | undefined {
+  const name = emailConfig?.senderName?.trim();
+  if (!name) return undefined;
+  const address: unknown = strapi.config.get(
+    "plugin::email.settings.defaultFrom",
+  );
+  return typeof address === "string" && address && !address.includes("<")
+    ? { name, address }
+    : undefined;
 }
 
 /**
@@ -156,6 +178,7 @@ export async function sendEmail(
   await emailService(strapi).sendTemplatedEmail(
     {
       ...recipient,
+      from: emailSender(strapi, emailConfig),
       // A confirmation can't be stopped: its button stops all the rest.
       headers: unsubscribeHeaders(
         strapi,
@@ -238,6 +261,7 @@ export async function layOutCampaignEmail(
   return {
     html: emailLayout({ body: html, locale, logo, footer, preferences }),
     text: text + emailTextFooter({ footer, preferences }),
+    from: emailSender(strapi, emailConfig),
     replyTo: emailConfig?.confirmationReplyTo ?? null,
   };
 }
@@ -317,6 +341,7 @@ export async function campaignMessage(
   );
   return {
     to,
+    from: laidOut.from,
     replyTo: laidOut.replyTo,
     subject,
     html: laidOut.html,

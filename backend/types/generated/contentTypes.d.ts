@@ -968,6 +968,12 @@ export interface ApiEmailConfigEmailConfig extends Struct.SingleTypeSchema {
           localized: true;
         };
       }>;
+    senderName: Schema.Attribute.String &
+      Schema.Attribute.SetPluginOptions<{
+        i18n: {
+          localized: false;
+        };
+      }>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
