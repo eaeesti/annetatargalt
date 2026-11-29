@@ -65,6 +65,7 @@ export const TEXT = {
   whereTitle: "Where to donate",
   notFoundTitle: "This page doesn't exist",
   preferencesTitle: "Your email settings",
+  senderName: "The E2E team",
   confirmationSubject: "Thank you for your donation",
   dedicationSubject: "A donation in your name",
   contactSubject: "New message from the site",

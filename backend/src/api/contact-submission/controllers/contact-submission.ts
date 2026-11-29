@@ -1,6 +1,6 @@
 import { factories } from "@strapi/strapi";
 import type { Context } from "koa";
-import { unsubscribeHeaders } from "../../../emails";
+import { emailSender, unsubscribeHeaders } from "../../../emails";
 import { DEFAULT_LOCALE } from "../../../utils/locale";
 import {
   FixedWindowLimiter,
@@ -84,6 +84,7 @@ export default factories.createCoreController(
       const emailPromises = recipientEmails.map((recipientEmail: string) =>
         strapi.plugins["email"].services.email.send({
           to: recipientEmail,
+          from: emailSender(strapi, emailConfig),
           replyTo: values.email,
           ...email,
           // or Brevo's, whose one click stops our emails to the team

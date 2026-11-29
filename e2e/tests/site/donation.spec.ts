@@ -69,6 +69,8 @@ test.describe("one-off donation", () => {
     await expect(page.getByText("You gave 30.")).toBeVisible();
 
     const confirmation = await waitForEmail(email, TEXT.confirmationSubject);
+    // Not a name inboxes make up from the address.
+    expect(confirmation.from).toContain(TEXT.senderName);
     expect(confirmation.text).toContain("Dear Mari, you gave 30 €.");
     expect(confirmation.text).toContain(`${ORGS.fund.title}: 15€`);
     expect(confirmation.text).toContain(`${ORGS.climateFund.title}: 15€`);

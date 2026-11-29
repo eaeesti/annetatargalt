@@ -16,6 +16,14 @@
     }
   },
   "attributes": {
+    "senderName": {
+      "type": "string",
+      "pluginOptions": {
+        "i18n": {
+          "localized": false
+        }
+      }
+    },
     "confirmationSubject": {
       "type": "string",
       "pluginOptions": {

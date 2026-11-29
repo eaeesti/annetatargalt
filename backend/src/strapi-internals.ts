@@ -63,8 +63,16 @@ export function apiTokens(strapi: Core.Strapi) {
   };
 }
 
+/**
+ * Who an email is from, with the name inboxes show: the email plugin's
+ * nodemailer quotes and encodes the name as it needs. An email without one is
+ * from the email plugin's default sender.
+ */
+export type EmailSender = { name: string; address: string };
+
 export type EmailRecipient = {
   to: string | null;
+  from?: EmailSender;
   replyTo?: string | null;
   headers?: Record<string, string>;
 };
@@ -77,6 +85,7 @@ export type EmailTemplate = {
 /** An email as the email plugin sends it, without a template. */
 export interface MailMessage {
   to: string;
+  from?: EmailSender;
   replyTo?: string | null;
   subject: string;
   text: string;
