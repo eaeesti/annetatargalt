@@ -12,8 +12,10 @@ const verify = vi.mocked(verifyGoogleIdToken);
 const EMAIL = "person@example.org";
 
 interface FakeAdmin {
+  id?: number;
   isActive?: boolean;
   blocked?: boolean | null;
+  registrationToken?: string | null;
   roles?: { code: string }[];
 }
 
@@ -22,9 +24,10 @@ function fakeStrapi(admin: FakeAdmin | null) {
     id: 7,
     email: data.email,
   }));
+  const updateAdmin = vi.fn(async () => admin);
   const issue = vi.fn(async () => "issued-jwt");
   const queries: Record<string, unknown> = {
-    "admin::user": { findOne: vi.fn(async () => admin) },
+    "admin::user": { findOne: vi.fn(async () => admin), update: updateAdmin },
     "plugin::users-permissions.user": {
       findOne: vi.fn(async () => null),
       create: createUser,
@@ -33,13 +36,14 @@ function fakeStrapi(admin: FakeAdmin | null) {
       findOne: vi.fn(async () => ({ id: 3, name: "DonationAdmin" })),
     },
   };
-  const strapi = {
+  const fake = {
     db: { query: (uid: string) => queries[uid] },
     plugin: () => ({ service: () => ({ issue }) }),
   };
   // A test double for Strapi, which can't be built whole in a test.
   // oxlint-disable-next-line typescript/consistent-type-assertions
-  return { strapi: strapi as unknown as Core.Strapi, createUser, issue };
+  const strapi = fake as unknown as Core.Strapi;
+  return { strapi, createUser, updateAdmin, issue };
 }
 
 // Records which response helper the controller answered with.
@@ -65,6 +69,7 @@ function fakeCtx(body: Record<string, unknown>) {
 
 const signIn = { idToken: "token", nonce: "nonce" };
 const bridgeable = {
+  id: 4,
   isActive: true,
   blocked: false,
   roles: [{ code: "strapi-super-admin" }],
@@ -83,7 +88,7 @@ describe("admin-auth google()", () => {
   });
 
   it("issues a session for an active admin in a bridgeable role", async () => {
-    const { strapi, createUser, issue } = fakeStrapi(bridgeable);
+    const { strapi, createUser, updateAdmin, issue } = fakeStrapi(bridgeable);
     const result = await adminAuthController({ strapi }).google(
       fakeCtx(signIn),
     );
@@ -103,6 +108,39 @@ describe("admin-auth google()", () => {
       }),
     );
     expect(issue).toHaveBeenCalledWith({ id: 7 });
+    expect(updateAdmin).not.toHaveBeenCalled();
+  });
+
+  // Their invite link sets a password, and the password routes are off.
+  it("lets in an admin invited to a bridgeable role, and activates them", async () => {
+    const invited = { ...bridgeable, isActive: false, registrationToken: "t" };
+    const { strapi, updateAdmin, issue } = fakeStrapi(invited);
+    const result = await adminAuthController({ strapi }).google(
+      fakeCtx(signIn),
+    );
+
+    expect(result).toMatchObject({ kind: "send" });
+    expect(issue).toHaveBeenCalledWith({ id: 7 });
+    expect(updateAdmin).toHaveBeenCalledWith({
+      where: { id: 4 },
+      data: { isActive: true, registrationToken: null },
+    });
+  });
+
+  it("leaves an admin invited to a role without panel access invited", async () => {
+    const { strapi, updateAdmin, issue } = fakeStrapi({
+      ...bridgeable,
+      isActive: false,
+      registrationToken: "t",
+      roles: [{ code: "strapi-editor" }],
+    });
+    const result = await adminAuthController({ strapi }).google(
+      fakeCtx(signIn),
+    );
+
+    expect(result).toMatchObject({ kind: "forbidden" });
+    expect(issue).not.toHaveBeenCalled();
+    expect(updateAdmin).not.toHaveBeenCalled();
   });
 
   it("is off until both settings are present", async () => {
@@ -145,12 +183,13 @@ describe("admin-auth google()", () => {
       { ...bridgeable, roles: [{ code: "strapi-editor" }] },
     ],
   ])("refuses someone who %s", async (_, admin) => {
-    const { strapi, issue } = fakeStrapi(admin);
+    const { strapi, updateAdmin, issue } = fakeStrapi(admin);
     const result = await adminAuthController({ strapi }).google(
       fakeCtx(signIn),
     );
     expect(result).toMatchObject({ kind: "forbidden" });
     expect(issue).not.toHaveBeenCalled();
+    expect(updateAdmin).not.toHaveBeenCalled();
   });
 });
 

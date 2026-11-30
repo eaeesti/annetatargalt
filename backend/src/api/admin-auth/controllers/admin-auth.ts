@@ -129,7 +129,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
   /**
    * Google sign-in, for the same people as login(): someone with an active
-   * Strapi admin account in a bridgeable role. Google only stands in for the
+   * Strapi admin account in a bridgeable role, or one invited to it who
+   * hasn't registered yet, whom it activates. Google only stands in for the
    * password; it grants nothing by itself, so being in the Workspace without
    * such an account gets you nowhere.
    *
@@ -162,16 +163,42 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
     // The password path gets this from /admin/login, which refuses inactive
     // admins. Nothing here has checked it yet.
-    const adminUser = await strapiTable<{
+    const adminUsers = strapiTable<{
+      id: number;
       isActive?: boolean;
       blocked?: boolean | null;
-    }>(strapi, "admin::user").findOne({ where: { email: identity.email } });
-    if (!adminUser || adminUser.isActive !== true || adminUser.blocked) {
+      registrationToken?: string | null;
+    }>(strapi, "admin::user");
+    const adminUser = await adminUsers.findOne({
+      where: { email: identity.email },
+    });
+    // An invited admin can't register: their invite link sets a password,
+    // and the password routes are off wherever Google is on. So Google,
+    // having confirmed the address, stands in for registering, as in the
+    // Strapi admin's own Google login (src/middlewares/google-login.ts).
+    // Inactive without a registration token: an administrator switched the
+    // admin off, so they stay out.
+    const invited = Boolean(
+      adminUser && adminUser.isActive !== true && adminUser.registrationToken,
+    );
+    if (
+      !adminUser ||
+      adminUser.blocked ||
+      (adminUser.isActive !== true && !invited)
+    ) {
       return ctx.forbidden("There is no active admin account for this email");
     }
 
     const result = await bridge(strapi, identity.email);
     if (!result.ok) return ctx.forbidden(result.message);
+    // Only once their role has let them in: an invited admin whose role
+    // hasn't access stays as they were.
+    if (invited) {
+      await adminUsers.update({
+        where: { id: adminUser.id },
+        data: { isActive: true, registrationToken: null },
+      });
+    }
     return ctx.send({ jwt: result.jwt, user: result.user });
   },
 });
