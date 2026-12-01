@@ -91,7 +91,10 @@ function ChoiceCard({
         on
           ? "bg-primary-50 ring-2 ring-primary-600"
           : "bg-white ring-1 ring-slate-400",
-        "relative rounded-xl ring-inset",
+        // Isolated, so the box's z-10 (which lifts it over the stretched
+        // label) counts only within the card: the site's header is z-10 too,
+        // and the boxes, later in the page, were drawn over it on scrolling.
+        "relative isolate rounded-xl ring-inset",
       )}
     >
       <div
