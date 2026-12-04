@@ -13,6 +13,7 @@ import { toLocale, type Locale } from "../../../../utils/locale";
 import { findEmailConfig, inLocale, sendEmail } from "../../../../emails";
 import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
+import { publishedCampaignDates } from "../../../../strapi-internals";
 import {
   donorsRepository,
   donationsRepository,
@@ -92,6 +93,20 @@ async function publishedOrDraft<T>(
   find: (status: "published" | "draft") => Promise<T | null>,
 ): Promise<T | null> {
   return (await find("published")) ?? find("draft");
+}
+
+/**
+ * The organizations whose shares the site's sums leave out, as the site
+ * settings name them: support for the platform itself, and the one that
+ * stands for donations made elsewhere.
+ */
+async function excludedFromSums(strapi: Core.Strapi): Promise<string[]> {
+  const global = await strapi.documents("api::global.global").findFirst();
+  if (!global) throw new Error("Global config not found");
+  return [
+    global.tipOrganizationInternalId,
+    global.externalOrganizationInternalId,
+  ].filter((id): id is string => Boolean(id));
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
@@ -926,43 +941,26 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
   },
 
   async sumOfFinalizedDonations() {
-    const global = await strapi.documents("api::global.global").findFirst();
-    if (!global) throw new Error("Global config not found");
-
-    const excludeInternalIds: string[] = [];
-
-    if (global.tipOrganizationInternalId) {
-      excludeInternalIds.push(global.tipOrganizationInternalId);
-    }
-
-    if (global.externalOrganizationInternalId) {
-      excludeInternalIds.push(global.externalOrganizationInternalId);
-    }
-
     return donationsRepository.sumFinalizedDonations({
-      excludeOrganizationInternalIds: excludeInternalIds,
+      excludeOrganizationInternalIds: await excludedFromSums(strapi),
       externalDonation: false,
     });
   },
 
-  async sumOfFinalizedCampaignDonations() {
-    const global = await strapi.documents("api::global.global").findFirst();
-    if (!global) throw new Error("Global config not found");
-
-    const excludeInternalIds: string[] = [];
-
-    if (global.tipOrganizationInternalId) {
-      excludeInternalIds.push(global.tipOrganizationInternalId);
-    }
-
-    if (global.externalOrganizationInternalId) {
-      excludeInternalIds.push(global.externalOrganizationInternalId);
-    }
-
+  /**
+   * What a campaign section's donations add up to, from its start date to
+   * its end date, counted as sumOfFinalizedDonations counts. Null unless it's
+   * a campaign on a published page with both dates (publishedCampaignDates):
+   * only ranges editors have published can be summed, so nobody can narrow
+   * one down to a single person's donation.
+   */
+  async sumOfCampaignDonations(sectionId: number): Promise<number | null> {
+    const dates = await publishedCampaignDates(strapi, sectionId);
+    if (!dates) return null;
     return donationsRepository.sumFinalizedDonationsInRange({
-      dateFrom: "2025-12-08 00:00:00",
-      dateTo: "2025-12-31 23:59:59",
-      excludeOrganizationInternalIds: excludeInternalIds,
+      dateFrom: dates.startDate,
+      dateTo: dates.endDate,
+      excludeOrganizationInternalIds: await excludedFromSums(strapi),
       externalDonation: false,
     });
   },

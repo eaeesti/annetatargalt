@@ -114,6 +114,7 @@ function Countdown({ endDate, countdownText }: CountdownProps) {
 }
 
 export default function CampaignSection({
+  id,
   title,
   topText,
   bottomText,
@@ -132,23 +133,21 @@ export default function CampaignSection({
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const progressBarOnScreen = useOnScreen(progressBarRef);
 
-  const { data, error, isLoading } = useSWR<{ campaignSum: number }>(
-    getStrapiURL("/api/stats"),
+  // The backend counts between the section's own start and end dates, and
+  // only for a section on a published page: a draft's preview has no sum,
+  // so the section stays hidden there.
+  // A 404's reply has no campaignSum.
+  const { data, error } = useSWR<{ campaignSum?: number }>(
+    getStrapiURL(`/api/stats/campaign/${id}`),
     fetcher,
   );
+  const campaignSum = data?.campaignSum;
 
   const goalsArray = Array.isArray(goals)
     ? goals.filter((g): g is number => typeof g === "number")
     : [];
 
-  let amount: number;
-  if (isLoading) {
-    amount = 0;
-  } else if (data) {
-    amount = data.campaignSum / 100;
-  } else {
-    amount = 0;
-  }
+  const amount = typeof campaignSum === "number" ? campaignSum / 100 : 0;
 
   const goal =
     goalsArray.find((g) => amount < g) ??
@@ -176,7 +175,7 @@ export default function CampaignSection({
     return null;
   }
 
-  if (error) return;
+  if (error || (data && typeof campaignSum !== "number")) return;
 
   const amountProgress = (progress / 100) * goal;
 

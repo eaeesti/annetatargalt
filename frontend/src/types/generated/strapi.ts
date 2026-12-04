@@ -182,6 +182,7 @@ export interface StrapiCampaignSection {
   bottomText: string | null;
   goals: unknown;
   decoration: StrapiMedia | null;
+  startDate: string | null;
   endDate: string | null;
   countdownText: string | null;
   ctaButtonText: string | null;

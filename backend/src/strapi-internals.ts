@@ -28,6 +28,44 @@ export function strapiTable<Row>(strapi: Core.Strapi, uid: QueryUid) {
   };
 }
 
+/** A date Strapi's query engine read, or null when there's none. */
+function dateOf(value: unknown): Date | null {
+  if (!(value instanceof Date) && typeof value !== "string") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * A campaign section's start and end, when it has both and is on a published
+ * page. Null for any other section, as one only a draft has: its campaign
+ * isn't public yet.
+ */
+export async function publishedCampaignDates(
+  strapi: Core.Strapi,
+  sectionId: number,
+): Promise<{ startDate: Date; endDate: Date } | null> {
+  // A page's sections are linked in pages_cmps, which has no model.
+  const onPublishedPage: unknown = await strapi.db
+    .connection("pages_cmps as pc")
+    .join("pages as p", "p.id", "pc.entity_id")
+    .where({
+      "pc.cmp_id": sectionId,
+      "pc.component_type": "sections.campaign-section",
+    })
+    .whereNotNull("p.published_at")
+    .first("pc.id");
+  if (!onPublishedPage) return null;
+
+  // The dates through the query engine, which reads them as Strapi wrote them.
+  const section = await strapiTable<{ startDate?: unknown; endDate?: unknown }>(
+    strapi,
+    "sections.campaign-section",
+  ).findOne({ where: { id: sectionId }, select: ["startDate", "endDate"] });
+  const startDate = dateOf(section?.startDate);
+  const endDate = dateOf(section?.endDate);
+  return startDate && endDate ? { startDate, endDate } : null;
+}
+
 /** The i18n plugin's languages. */
 export function i18nLocales(strapi: Core.Strapi) {
   const service = strapi.plugin("i18n").service("locales");

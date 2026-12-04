@@ -31,6 +31,7 @@ const service = {
   sendConfirmationEmail: vi.fn(),
   sendExternalConfirmationEmail: vi.fn(),
   sendDedicationEmail: vi.fn(),
+  sumOfCampaignDonations: vi.fn(),
 };
 const log = { error: vi.fn(), info: vi.fn() };
 const fakeStrapi = {
@@ -238,4 +239,47 @@ describe("one-off donations from one address", () => {
       });
     }
   });
+});
+
+describe("a campaign's sum", () => {
+  /** A request for the sum of the campaign section numbered `id`. */
+  function asking(id: string) {
+    // A test double for Koa's context, which can't be built whole in a test.
+    // oxlint-disable-next-line typescript/consistent-type-assertions
+    return {
+      params: { id },
+      send: vi.fn((data: unknown) => ({ data })),
+      notFound: vi.fn((message: string) => ({ notFound: message })),
+      badRequest: vi.fn((message: string) => ({ badRequest: message })),
+    } as unknown as Context;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("is the section's sum", async () => {
+    service.sumOfCampaignDonations.mockResolvedValue(123_400);
+    expect(await controller.campaignStats(asking("5"))).toEqual({
+      data: { campaignSum: 123_400 },
+    });
+    expect(service.sumOfCampaignDonations).toHaveBeenCalledWith(5);
+  });
+
+  it("isn't found for a section that isn't a published campaign", async () => {
+    service.sumOfCampaignDonations.mockResolvedValue(null);
+    expect(await controller.campaignStats(asking("5"))).toMatchObject({
+      notFound: expect.any(String),
+    });
+  });
+
+  it.each(["0", "-1", "1.5", "5abc", "", "12345678901"])(
+    "isn't found for %j, which can't be a section's number",
+    async (id) => {
+      expect(await controller.campaignStats(asking(id))).toMatchObject({
+        notFound: expect.any(String),
+      });
+      expect(service.sumOfCampaignDonations).not.toHaveBeenCalled();
+    },
+  );
 });
