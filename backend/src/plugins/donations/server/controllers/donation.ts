@@ -376,6 +376,26 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     });
   },
 
+  /** A campaign section's sum, for its progress bar: see sumOfCampaignDonations. */
+  async campaignStats(ctx: Context) {
+    const id = String(ctx.params.id ?? "");
+    if (!/^[1-9]\d{0,9}$/.test(id)) return ctx.notFound("No such campaign");
+
+    let campaignSum: number | null;
+    try {
+      campaignSum = await strapi
+        .plugin("donations")
+        .service("donation")
+        .sumOfCampaignDonations(Number(id));
+    } catch (error) {
+      console.error(error);
+      return ctx.badRequest("Failed to get the campaign's sum");
+    }
+    if (campaignSum === null) return ctx.notFound("No such campaign");
+
+    return ctx.send({ campaignSum });
+  },
+
   async findTransaction(ctx: Context) {
     const { idCode, amount, date } = ctx.request.query;
 

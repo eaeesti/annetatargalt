@@ -37,6 +37,12 @@ export default {
       handler: "donation.stats",
       config: { auth: false, policies: [] },
     },
+    {
+      method: "GET",
+      path: "/stats/campaign/:id",
+      handler: "donation.campaignStats",
+      config: { auth: false, policies: [] },
+    },
     // Admin routes — protected by users-permissions roles.
     // Configure which roles can access these in Strapi admin:
     //   Settings → Users & Permissions → Roles → [role] → Donation

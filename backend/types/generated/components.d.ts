@@ -290,20 +290,17 @@ export interface SectionsCampaignSection extends Struct.ComponentSchema {
     displayName: 'CampaignSection';
   };
   attributes: {
-    bottomText: Schema.Attribute.RichText &
-      Schema.Attribute.DefaultTo<'**Sinu annetusel on topeltm\u00F5ju!** Suurannetajad Martin ja Mari-Liis Villig kahekordistavad k\u00F5ik annetused 10 000 \u20AC ulatuses.'>;
+    bottomText: Schema.Attribute.RichText;
     countdownText: Schema.Attribute.RichText &
       Schema.Attribute.DefaultTo<'Kampaania l\u00F5puni on j\u00E4\u00E4nud **<%= days %>** p\u00E4eva, **<%= hours %>** tundi, **<%= minutes %>** minutit ja **<%= seconds %>** sekundit.'>;
     ctaButtonHref: Schema.Attribute.String &
       Schema.Attribute.DefaultTo<'/anneta'>;
-    ctaButtonText: Schema.Attribute.String &
-      Schema.Attribute.DefaultTo<'Anneta kahekordse m\u00F5juga'>;
+    ctaButtonText: Schema.Attribute.String;
     decoration: Schema.Attribute.Media<'images'>;
-    endDate: Schema.Attribute.DateTime &
-      Schema.Attribute.DefaultTo<'2026-11-30T22:00:00.000Z'>;
+    endDate: Schema.Attribute.DateTime;
     goals: Schema.Attribute.JSON;
-    title: Schema.Attribute.String &
-      Schema.Attribute.DefaultTo<'J\u00F5ulukampaania 2025'>;
+    startDate: Schema.Attribute.DateTime;
+    title: Schema.Attribute.String;
     topText: Schema.Attribute.RichText &
       Schema.Attribute.DefaultTo<'**<%= amount %>\u20AC** on annetatud **<%= goal %>\u20AC** eesm\u00E4rgist.  Eesm\u00E4rgi saavutamiseks on puudu vaid **<%= remainingUntilGoal %>\u20AC**!'>;
   };

@@ -59,4 +59,8 @@ export default {
   async stats(ctx: Context, next: Next) {
     return ctrl().stats(ctx, next);
   },
+
+  async campaignStats(ctx: Context, next: Next) {
+    return ctrl().campaignStats(ctx, next);
+  },
 };
