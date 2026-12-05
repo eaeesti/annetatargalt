@@ -35,7 +35,12 @@ autoInstallPeers: false
 # or newer.
 # - zod 4: @strapi/core, admin, content-manager, types and utils pin 4.4.3.
 #   (Strapi's zod 3, for koa-body, has no fixed 3.x release.)
+# - tar 7: @strapi/data-transfer pins 7.5.22 (still in 5.65.0). 7.5.24 fixes
+#   what can be fixed within 7; the rest are fixed only in tar 8, and only
+#   unpacking an archive reaches them, which only Strapi's command-line import
+#   and Cloud deploy do.
 overrides:
+  tar@7: ^7.5.24
   zod@4: ^4.6.6
 
 # Dependencies' install scripts run only when listed here as true; an unlisted
