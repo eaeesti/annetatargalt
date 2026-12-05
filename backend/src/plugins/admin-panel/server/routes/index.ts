@@ -8,6 +8,7 @@ import statement from "./statement";
 import bankTransaction from "./bankTransaction";
 import bankTransactionFile from "./bankTransactionFile";
 import emailCampaign from "./emailCampaign";
+import gift from "./gift";
 
 export default {
   "statement-router": {
@@ -49,5 +50,9 @@ export default {
   "email-campaign-router": {
     type: "content-api",
     routes: emailCampaign.routes,
+  },
+  "gift-router": {
+    type: "content-api",
+    routes: gift.routes,
   },
 };

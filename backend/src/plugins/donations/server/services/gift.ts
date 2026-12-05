@@ -1,0 +1,952 @@
+/**
+ * Donations given as presents: made with the donation (see
+ * DonationService.createDonation), sent when they're due, and, when it's
+ * theirs to choose, the recipient's choice of where the money goes, or the
+ * default split once their time has run out.
+ */
+import type { Core } from "@strapi/strapi";
+import { giftsRepository, donorsRepository } from "../../../../db/repositories";
+import { donationsRepository } from "../../../../db/repositories";
+import type { Gift } from "../../../../db/schema";
+import {
+  emailSender,
+  emailTokenSecret,
+  findEmailConfig,
+  inLocale,
+  sendEmail,
+  sendFailure,
+  unsubscribeHeaders,
+} from "../../../../emails";
+import { emailService } from "../../../../strapi-internals";
+import {
+  DONE_KEPT_MS,
+  MESSAGE_MAX_LENGTH,
+  REMIND_BEFORE_MS,
+  SCHEDULE_DAYS,
+  UNPAID_KEPT_MS,
+  chooseByFor,
+  giftSettings,
+  parseGift,
+  splitByPercent,
+  type GiftInput,
+  type GiftSettings,
+} from "../../../../utils/gift";
+import { giftEmail } from "../../../../utils/gift-email";
+import {
+  GIFT_WRAPPERS,
+  giftWrapper,
+  type GiftWrapper,
+} from "../../../../utils/gift-wrappers";
+import { toLocale, type Locale } from "../../../../utils/locale";
+import { formatAmount, withCurrency } from "../../../../utils/money";
+import { isRecord } from "../../../../utils/narrow";
+import { idFromSignedToken, signedIdToken } from "../../../../utils/signed-id";
+import {
+  format,
+  sanitize,
+  textIntoParagraphs,
+  withoutEmailAddresses,
+} from "../../../../utils/string";
+import { emailImageUrl } from "../../../../utils/email-layout";
+import { estonianHour } from "../../../../utils/estonian-time";
+
+/** How long a recipient has to choose when the settings don't say. */
+const FALLBACK_CHOOSE_DAYS = 7;
+
+/**
+ * The most emails one go sends: the rest wait for the next, a minute on,
+ * so that a go is never long.
+ */
+const MAX_SENDS_PER_GO = 100;
+
+/** The hours reminders go out in, in Estonian time: not in the night. */
+const REMIND_FROM_HOUR = 9;
+const REMIND_UNTIL_HOUR = 21;
+
+/** How long a reminder the mail server didn't take waits to be tried again. */
+const REMIND_RETRY_MS = 15 * 60 * 1000;
+
+/**
+ * What the preview has places for, which the site fills in as the donor
+ * types (see its GiftPreview): each marked as a span with its name.
+ */
+const PREVIEW_FIELDS = [
+  "recipientName",
+  "senderName",
+  "message",
+  "amount",
+] as const;
+const marker = (field: (typeof PREVIEW_FIELDS)[number]) => `@@${field}@@`;
+
+/** What a gift link's token is signed for. */
+const PURPOSE = "gift";
+
+const TIME_ZONE = "Europe/Tallinn";
+
+type Split = { organizationInternalId: string; amount: number }[];
+
+/**
+ * What went wrong, without an email address in it: a mail server's reply
+ * may repeat the address it refused, which is kept no longer than the gift
+ * needs it.
+ */
+function describe(error: unknown): string {
+  return withoutEmailAddresses(
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+/** Whether the mail server surely didn't take an email, and may later. */
+function mayGoLater(error: unknown): boolean {
+  const failure = sendFailure(error);
+  return failure === "notTaken" || failure === "deferred";
+}
+
+/**
+ * "24.12.2026" or "24 December", in Estonian time: numbers in Estonian,
+ * where a month's name would have to be inflected to fit the sentence.
+ */
+function dayOf(instant: Date, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "et-EE", {
+    timeZone: TIME_ZONE,
+    day: "numeric",
+    month: locale === "en" ? "long" : "2-digit",
+    ...(locale === "en" ? {} : { year: "numeric" }),
+  }).format(instant);
+}
+
+/** "09:00", in Estonian time. */
+function timeOf(instant: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(instant);
+}
+
+/** What the site's recipient page and the preview are told about a gift. */
+export interface GiftView {
+  recipientName: string;
+  /** Who it's from, in the donor's words */
+  senderName: string;
+  message: string | null;
+  /** In cents */
+  amount: number;
+  locale: Locale;
+  wrapper: GiftWrapper;
+  chooser: "donor" | "recipient";
+  /** Whether the recipient can still choose */
+  choosing: boolean;
+  chooseBy: string | null;
+  chosenBy: string | null;
+  split: { organizationInternalId: string; title: string; amount: number }[];
+}
+
+export default ({ strapi }: { strapi: Core.Strapi }) => {
+  async function readGlobal(locale: Locale = "et") {
+    return inLocale(locale, (l) =>
+      strapi.documents("api::global.global").findFirst({
+        locale: l,
+        populate: {
+          giftDefaultSplit: true,
+          navbar: { populate: { logo: { populate: ["file"] } } },
+        },
+      }),
+    );
+  }
+
+  /** The site's gift settings; null until they're all set in Strapi. */
+  async function settings(): Promise<GiftSettings | null> {
+    const global = await readGlobal();
+    return global ? giftSettings(global) : null;
+  }
+
+  /**
+   * The organizations' names in a language, as the site shows them, or as
+   * their draft for one taken off it since, unless `published` only.
+   */
+  async function titles(
+    ids: string[],
+    locale: Locale,
+    { published = false }: { published?: boolean } = {},
+  ): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    const statuses = published
+      ? (["published"] as const)
+      : (["published", "draft"] as const);
+    for (const status of statuses) {
+      for (const l of locale === "et" ? (["et"] as const) : [locale, "et"]) {
+        const missing = ids.filter((id) => !found.has(id));
+        if (missing.length === 0) return found;
+        const organizations = await strapi
+          .documents("api::organization.organization")
+          .findMany({
+            locale: l,
+            status,
+            filters: { internalId: { $in: missing } },
+            fields: ["title", "internalId"],
+            limit: missing.length * 4,
+          });
+        for (const { internalId, title } of organizations) {
+          if (internalId && title && !found.has(internalId)) {
+            found.set(internalId, title);
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  async function withTitles(
+    split: Split,
+    locale: Locale,
+    options: { published?: boolean } = {},
+  ) {
+    const names = await titles(
+      split.map(({ organizationInternalId }) => organizationInternalId),
+      locale,
+      options,
+    );
+    return split.map((share) => ({
+      ...share,
+      title:
+        names.get(share.organizationInternalId) ?? share.organizationInternalId,
+    }));
+  }
+
+  /** Where the bow's pictures are, strip by strip (<address>/<strip>):
+   * the site draws them in the ribbon's colour. */
+  function bowUrl(wrapper: GiftWrapper): string {
+    return `${process.env.FRONTEND_URL}/api/gift/bow/${wrapper.ribbon.replace("#", "")}`;
+  }
+
+  /** The link to a gift's page, in its language; see the site's /api/gift. */
+  function giftUrl(giftId: number, locale: Locale): string {
+    const token = signedIdToken(PURPOSE, giftId, emailTokenSecret(strapi));
+    return `${process.env.FRONTEND_URL}/api/gift?${new URLSearchParams({ locale })}#${new URLSearchParams({ gift: token })}`;
+  }
+
+  function money(
+    cents: number,
+    currency: string | null | undefined,
+    l: Locale,
+  ) {
+    return withCurrency(formatAmount(cents / 100, l), currency, l);
+  }
+
+  /**
+   * A gift's email to its recipient, or the reminder to choose: the content
+   * on its paper, from the email config's texts in the gift's language.
+   */
+  async function recipientEmail(
+    kind: "gift" | "reminder",
+    gift: {
+      id: number | null;
+      recipientName: string;
+      senderName: string;
+      message: string | null;
+      wrapper: string | null;
+      locale: Locale;
+      chooser: "donor" | "recipient";
+      chooseBy: Date | null;
+    },
+    donation: { amount: number; split: Split },
+    {
+      amountText,
+      published,
+    }: { amountText?: string; published?: boolean } = {},
+  ) {
+    const { locale } = gift;
+    const emailConfig = await findEmailConfig(strapi, locale);
+    if (!emailConfig) throw new Error("Email config not found");
+    const global = await readGlobal(locale);
+    const logoFile = global?.navbar?.logo?.file?.url;
+    const values = {
+      recipientName: gift.recipientName,
+      donorName: gift.senderName,
+      amount: amountText ?? money(donation.amount, global?.currency, locale),
+      date: gift.chooseBy ? dayOf(gift.chooseBy, locale) : "",
+    };
+    const text = (template: string | null | undefined) =>
+      format(template ?? "", values).trim();
+    const choosing = gift.chooser === "recipient";
+    const button = choosing
+      ? {
+          text: text(emailConfig.giftOpenButton),
+          url: gift.id ? giftUrl(gift.id, locale) : "#",
+        }
+      : null;
+    const split = choosing
+      ? []
+      : await withTitles(donation.split, locale, { published });
+
+    const subject = text(
+      kind === "gift"
+        ? emailConfig.giftSubject
+        : emailConfig.giftReminderSubject,
+    );
+    const wrapper = giftWrapper(gift.wrapper);
+    const { html, text: plain } = giftEmail({
+      locale,
+      wrapper,
+      bowUrl: bowUrl(wrapper),
+      logo: logoFile
+        ? { url: emailImageUrl(logoFile), alt: global?.navbar?.logo?.alt ?? "" }
+        : null,
+      footer: emailConfig.footerText?.trim() || null,
+      heading: text(emailConfig.giftHeading),
+      paragraphs: [
+        text(
+          kind === "reminder"
+            ? emailConfig.giftReminderText
+            : choosing
+              ? emailConfig.giftOpenText
+              : emailConfig.giftText,
+        ),
+      ].filter(Boolean),
+      // When it's theirs to choose, the message waits for them on the page,
+      // in the opened gift.
+      message:
+        gift.message && !choosing
+          ? { text: gift.message, from: gift.senderName }
+          : null,
+      summary: split.length
+        ? {
+            title: text(emailConfig.giftSummaryTitle),
+            lines: split.map(({ title, amount }) => ({
+              name: title,
+              amount: money(amount, global?.currency, locale),
+            })),
+          }
+        : null,
+      button,
+      about: text(emailConfig.giftAboutText) || null,
+    });
+    return {
+      subject,
+      html,
+      text: plain,
+      from: emailSender(strapi, emailConfig),
+    };
+  }
+
+  /** A donation's gift-related facts: who gave it, how much, and its split. */
+  async function donationFacts(donationId: number) {
+    const donation =
+      await donationsRepository.findByIdWithRelations(donationId);
+    if (!donation) throw new Error(`Donation ${donationId} not found`);
+    const donor = donation.donorId
+      ? await donorsRepository.findById(donation.donorId)
+      : undefined;
+    return {
+      donation,
+      donor,
+      split: donation.organizationDonations.map(
+        ({ organizationInternalId, amount }) => ({
+          organizationInternalId,
+          amount,
+        }),
+      ),
+    };
+  }
+
+  /**
+   * Tells the team, at the contact form's addresses, of something to see
+   * to: no names, numbers or addresses, which are in the admin panel. A
+   * failure is logged, and false.
+   */
+  async function tellTeam(subject: string, lines: string[]): Promise<boolean> {
+    try {
+      const emailConfig = await findEmailConfig(strapi, "et");
+      const recipients = (emailConfig?.contactFormSubmissionRecipients ?? "")
+        .split(/\r\n|\r|\n/)
+        .map((address) => address.trim())
+        .filter(Boolean);
+      if (!emailConfig || recipients.length === 0) {
+        strapi.log.warn(`Nobody to tell: ${subject}`);
+        return false;
+      }
+      const text = lines.join("\n\n");
+      for (const to of recipients) {
+        await emailService(strapi).send({
+          to,
+          from: emailSender(strapi, emailConfig),
+          subject,
+          text,
+          html: textIntoParagraphs(sanitize(text)),
+          headers: unsubscribeHeaders(strapi, "et", null),
+        });
+      }
+      return true;
+    } catch (error) {
+      strapi.log.error(`The team wasn't told "${subject}": ${describe(error)}`);
+      return false;
+    }
+  }
+
+  /** A gift whose email won't go out: the team is told, to tell its donor. */
+  async function failed(gift: Gift, reason: string) {
+    await tellTeam(
+      `A gift's email couldn't be sent: donation #${gift.donationId}`,
+      [
+        `The email of the gift given with donation #${gift.donationId} couldn't be sent, and won't be: ${reason}`,
+        gift.chooser === "recipient"
+          ? "Its recipient can't choose where it goes, so it goes the default way. Its donor doesn't know: you may want to tell them."
+          : "Its donor doesn't know: you may want to tell them.",
+        "The gift is on the donation's page in the admin panel.",
+      ],
+    );
+  }
+
+  /**
+   * A gift's email to its recipient, ready for the mail server, and until
+   * when they can choose if it goes now.
+   */
+  async function giftMessage(gift: Gift, to: string, now: Date) {
+    const { donation, split } = await donationFacts(gift.donationId);
+    // Settings taken out of Strapi since the gift was made don't leave it
+    // waiting for a choice for ever, off every transfer.
+    const chooseDays = (await settings())?.chooseDays ?? FALLBACK_CHOOSE_DAYS;
+    const chooseBy =
+      gift.chooser === "recipient" ? chooseByFor(now, chooseDays) : null;
+    const email = await recipientEmail(
+      "gift",
+      {
+        ...gift,
+        locale: toLocale(gift.locale),
+        chooser: gift.chooser === "recipient" ? "recipient" : "donor",
+        chooseBy,
+      },
+      { amount: donation.amount, split },
+    );
+    return {
+      chooseBy,
+      message: {
+        to,
+        from: email.from,
+        replyTo: gift.replyTo,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        headers: unsubscribeHeaders(strapi, toLocale(gift.locale), null),
+      },
+    };
+  }
+
+  /**
+   * Send a gift's email that this process has taken (claimDue). Whatever
+   * goes wrong before the mail server has it puts it back for a later go;
+   * the server's answer decides the rest.
+   */
+  async function sendClaimed(gift: Gift, now: Date) {
+    if (!gift.recipientEmail) {
+      await giftsRepository.markFailed(gift.id, now, "No address");
+      await failed(gift, "No address");
+      return;
+    }
+    let ready;
+    try {
+      ready = await giftMessage(gift, gift.recipientEmail, now);
+    } catch (error) {
+      strapi.log.error(
+        `Gift ${gift.id}'s email couldn't be made: ${describe(error)}`,
+      );
+      if (await giftsRepository.putBack(gift.id, now, describe(error))) {
+        await failed(gift, describe(error));
+      }
+      return;
+    }
+    try {
+      await emailService(strapi).send(ready.message);
+    } catch (error) {
+      const reason = describe(error);
+      strapi.log.error(`Gift ${gift.id}'s email wasn't sent: ${reason}`);
+      if (mayGoLater(error)) {
+        if (await giftsRepository.putBack(gift.id, now, reason)) {
+          await failed(gift, reason);
+        }
+      } else if (sendFailure(error) === "maybeTaken") {
+        // It may well have gone. As if it had: if it came, the recipient
+        // can choose, and if not, their time runs out and the gift goes
+        // the default way.
+        await giftsRepository.markSent(gift.id, now, ready.chooseBy);
+      } else {
+        await giftsRepository.markFailed(gift.id, now, reason);
+        await failed(gift, reason);
+      }
+      return;
+    }
+    await giftsRepository.markSent(gift.id, now, ready.chooseBy);
+  }
+
+  /**
+   * Remind a recipient whose time to choose runs out soon, taken to remind
+   * (claimReminders): their last email from us, so their address is
+   * forgotten after it. One that couldn't be made, or the mail server
+   * didn't take, is tried again a while later, while there's time.
+   */
+  async function remind(gift: Gift, now: Date) {
+    if (!gift.recipientEmail) return;
+    const later = new Date(now.getTime() + REMIND_RETRY_MS);
+    let email;
+    try {
+      const facts = await donationFacts(gift.donationId);
+      email = await recipientEmail(
+        "reminder",
+        { ...gift, locale: toLocale(gift.locale), chooser: "recipient" },
+        { amount: facts.donation.amount, split: facts.split },
+      );
+    } catch (error) {
+      await giftsRepository.unclaimReminder(gift.id, later);
+      throw new Error(describe(error));
+    }
+    try {
+      await emailService(strapi).send({
+        to: gift.recipientEmail,
+        from: email.from,
+        replyTo: gift.replyTo,
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+        headers: unsubscribeHeaders(strapi, toLocale(gift.locale), null),
+      });
+    } catch (error) {
+      if (mayGoLater(error)) {
+        await giftsRepository.unclaimReminder(gift.id, later);
+        throw new Error(describe(error));
+      }
+      await giftsRepository.forgetAddress(gift.id, now);
+      throw new Error(describe(error));
+    }
+    await giftsRepository.forgetAddress(gift.id, now);
+  }
+
+  /** The values the donor's emails about a gift are written with. */
+  async function donorEmailData(
+    gift: Gift,
+    facts: Awaited<ReturnType<typeof donationFacts>>,
+    emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
+    locale: Locale,
+  ) {
+    const global = await readGlobal(locale);
+    const currency = global?.currency;
+    const split = await withTitles(facts.split, locale);
+    const summary = split
+      .map(
+        ({ title, amount }) => `${title}: ${money(amount, currency, locale)}`,
+      )
+      .join("\n");
+    const lineValues = {
+      recipientName: gift.recipientName,
+      date: dayOf(gift.sendAt, locale),
+      time: timeOf(gift.sendAt),
+      chooseDays: String((await settings())?.chooseDays ?? ""),
+    };
+    // Sent with the receipt, or before it: its time had come by the payment.
+    const sentNow = gift.sendAt.getTime() <= Date.now();
+    const delivery = format(
+      (gift.delivery === "call"
+        ? emailConfig.giftDeliveryCallText
+        : sentNow
+          ? emailConfig.giftDeliveryNowText
+          : emailConfig.giftDeliveryLaterText) ?? "",
+      lineValues,
+    );
+    const choice =
+      gift.chooser === "recipient"
+        ? format(emailConfig.giftChoiceText ?? "", lineValues)
+        : "";
+    const firstName = facts.donor?.firstName ?? "";
+    return {
+      firstName,
+      firstNameHtml: sanitize(firstName),
+      lastName: facts.donor?.lastName ?? "",
+      lastNameHtml: sanitize(facts.donor?.lastName ?? ""),
+      recipientName: gift.recipientName,
+      recipientNameHtml: sanitize(gift.recipientName),
+      amount: formatAmount(facts.donation.amount / 100, locale),
+      currency,
+      summary,
+      summaryHtml: textIntoParagraphs(sanitize(summary)),
+      delivery,
+      deliveryHtml: sanitize(delivery),
+      choice,
+      choiceHtml: sanitize(choice),
+    };
+  }
+
+  /**
+   * An email to the donor about their gift, from one of the email config's
+   * templates: the receipt, or where it went once it was settled. False
+   * when the config has no such template, as on a site without gifts.
+   */
+  async function emailDonor(
+    gift: Gift,
+    kind: "Confirmation" | "Chosen" | "Defaulted",
+  ): Promise<boolean> {
+    const facts = await donationFacts(gift.donationId);
+    if (!facts.donor?.email) return false;
+    const locale = toLocale(facts.donation.locale);
+    const emailConfig = await findEmailConfig(strapi, locale);
+    if (!emailConfig) throw new Error("Email config not found");
+    const template = {
+      subject: emailConfig[`gift${kind}Subject`],
+      text: emailConfig[`gift${kind}Text`],
+      html: emailConfig[`gift${kind}Html`],
+    };
+    if (!template.subject || !(template.text || template.html)) return false;
+    await sendEmail(strapi, {
+      recipient: {
+        to: facts.donor.email,
+        replyTo: emailConfig.confirmationReplyTo,
+      },
+      template,
+      data: await donorEmailData(gift, facts, emailConfig, locale),
+      locale,
+      emailConfig,
+      donorId: facts.donor.id,
+    });
+    return true;
+  }
+
+  /** Run something for each gift, logging a failure instead of stopping. */
+  async function each(
+    gifts: Gift[],
+    what: string,
+    run: (gift: Gift) => Promise<unknown>,
+  ) {
+    for (const gift of gifts) {
+      try {
+        await run(gift);
+      } catch (error) {
+        strapi.log.error(`Gift ${gift.id}: ${what} failed: ${describe(error)}`);
+      }
+    }
+  }
+
+  /** The gift a link's token is for, if it's one of ours and paid for. */
+  async function giftOfToken(token: unknown) {
+    const id = idFromSignedToken(PURPOSE, token, emailTokenSecret(strapi));
+    if (!id) return null;
+    const gift = await giftsRepository.findById(id);
+    if (!gift) return null;
+    const facts = await donationFacts(gift.donationId);
+    return facts.donation.finalized ? { gift, facts } : null;
+  }
+
+  async function viewOf(
+    gift: Gift,
+    facts: Awaited<ReturnType<typeof donationFacts>>,
+    now: Date,
+  ): Promise<GiftView> {
+    const locale = toLocale(gift.locale);
+    const choosing =
+      gift.chooser === "recipient" &&
+      !gift.chosenAt &&
+      !!gift.chooseBy &&
+      gift.chooseBy.getTime() > now.getTime();
+    return {
+      recipientName: gift.recipientName,
+      senderName: gift.senderName,
+      message: gift.message,
+      amount: facts.donation.amount,
+      locale,
+      wrapper: giftWrapper(gift.wrapper),
+      chooser: gift.chooser === "recipient" ? "recipient" : "donor",
+      choosing,
+      chooseBy: gift.chooseBy?.toISOString() ?? null,
+      chosenBy: gift.chosenBy,
+      split: await withTitles(facts.split, locale),
+    };
+  }
+
+  return {
+    settings,
+
+    /** What the gift form offers and allows, which it doesn't keep itself. */
+    options() {
+      return {
+        wrappers: GIFT_WRAPPERS,
+        messageMaxLength: MESSAGE_MAX_LENGTH,
+        scheduleDays: SCHEDULE_DAYS,
+      };
+    },
+
+    /**
+     * A donation request's gift, checked, with the split the donation is
+     * made with: the donor's own, which is the one it keeps when the
+     * recipient chooses and doesn't, or, without one, the default split.
+     * Throws, with what's wrong, as validateDonation refuses.
+     */
+    async prepare(
+      donation: {
+        type?: unknown;
+        amount?: unknown;
+        email?: unknown;
+        gift?: unknown;
+      },
+      amounts: unknown,
+      now = new Date(),
+    ): Promise<{ gift: GiftInput; amounts: unknown }> {
+      if (donation.type !== "onetime") {
+        throw new Error("A gift is a one-off donation");
+      }
+      const giftSettingsNow = await settings();
+      if (!giftSettingsNow) throw new Error("Gifts aren't set up");
+      const parsed = parseGift(donation.gift, now);
+      if (!parsed.ok) throw new Error(parsed.reason);
+      const amount = typeof donation.amount === "number" ? donation.amount : 0;
+      if (amount < giftSettingsNow.minimumCents) {
+        throw new Error("The gift is smaller than the smallest gift");
+      }
+      // Replies to an email go to the address the donor typed: one on file,
+      // for a donor found by their ID code, may not be theirs to give. A
+      // call has nobody to reply.
+      const replyTo =
+        parsed.value.delivery === "email" && typeof donation.email === "string"
+          ? donation.email.trim()
+          : "";
+      return {
+        gift: { ...parsed.value, replyTo: replyTo || null },
+        amounts:
+          parsed.value.chooser === "recipient" &&
+          !(Array.isArray(amounts) && amounts.length > 0)
+            ? splitByPercent(amount, giftSettingsNow.defaultSplit)
+            : amounts,
+      };
+    },
+
+    async create(donationId: number, gift: GiftInput) {
+      return giftsRepository.create({ donationId, ...gift });
+    },
+
+    /**
+     * A gift's donation is paid: the donor's receipt for it, false when
+     * there's no template for one (the usual receipt then goes instead),
+     * and its email if it's due already.
+     */
+    async afterPaid(donationId: number): Promise<boolean> {
+      const gift = await giftsRepository.findByDonationId(donationId);
+      if (!gift) return false;
+      let receipt = false;
+      try {
+        receipt = await emailDonor(gift, "Confirmation");
+      } catch (error) {
+        strapi.log.error(
+          `Gift ${gift.id}'s receipt wasn't sent: ${describe(error)}`,
+        );
+      }
+      const now = new Date();
+      const due = await giftsRepository.claimDue(now, { giftId: gift.id });
+      if (due)
+        await each([due], "sending", (claimed) => sendClaimed(claimed, now));
+      return receipt;
+    },
+
+    /**
+     * What's due, every minute: emails whose time has come, reminders to
+     * choose in the daytime, and the default split for those whose time ran
+     * out. `stopping` says when the process is shutting down: it stops
+     * between emails.
+     */
+    async tick(now = new Date(), stopping: () => boolean = () => false) {
+      await giftsRepository.releaseStale(now);
+      for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
+        const gift = await giftsRepository.claimDue(now);
+        if (!gift) break;
+        await each([gift], "sending", (claimed) => sendClaimed(claimed, now));
+      }
+      if (stopping()) return;
+
+      const hour = estonianHour(now);
+      if (hour >= REMIND_FROM_HOUR && hour < REMIND_UNTIL_HOUR) {
+        const reminders = await giftsRepository.claimReminders(
+          now,
+          REMIND_BEFORE_MS,
+        );
+        for (const [i, gift] of reminders.entries()) {
+          // Those not reached when the process is to stop go back at once
+          if (stopping()) {
+            for (const left of reminders.slice(i)) {
+              await giftsRepository.unclaimReminder(left.id, null);
+            }
+            return;
+          }
+          await each([gift], "the reminder", (claimed) => remind(claimed, now));
+        }
+
+        // The team is told in the morning of the day calls are to be made
+        const calls = await giftsRepository.claimCallNotices(now);
+        if (calls.length > 0) {
+          const told = await tellTeam(`Calls to make today: ${calls.length}`, [
+            calls.length === 1
+              ? "A gift's call is to be made today."
+              : `${calls.length} gifts' calls are to be made today.`,
+            "Who to call, and what to say, are on the Calls page of the admin panel.",
+          ]);
+          if (!told) {
+            await giftsRepository.unclaimCallNotices(calls.map(({ id }) => id));
+          }
+        }
+      }
+
+      const expired = await giftsRepository.settleExpired(now);
+      await each(expired, "the donor's email", (gift) =>
+        emailDonor(gift, "Defaulted"),
+      );
+
+      await giftsRepository.forgetUnpaid(now, UNPAID_KEPT_MS);
+      await giftsRepository.forgetDone(now, DONE_KEPT_MS);
+    },
+
+    /**
+     * A gift for its page, by its link's token: null for no such gift, and
+     * "gone" for one whose names and message were deleted (forgetDone).
+     */
+    async open(
+      token: unknown,
+      now = new Date(),
+    ): Promise<GiftView | "gone" | null> {
+      const found = await giftOfToken(token);
+      if (!found) return null;
+      if (found.gift.forgottenAt) return "gone";
+      return viewOf(found.gift, found.facts, now);
+    },
+
+    /**
+     * The recipient's choice of where the gift goes, checked as a
+     * donation's split is: the gift as it is now, null for no such gift,
+     * or false when the choice can't be made (any more).
+     */
+    async choose(
+      token: unknown,
+      amounts: unknown,
+      now = new Date(),
+    ): Promise<GiftView | null | false> {
+      const found = await giftOfToken(token);
+      if (!found) return null;
+      const split: Split = Array.isArray(amounts)
+        ? amounts.filter(isRecord).map((a) => ({
+            organizationInternalId: String(a.organizationInternalId ?? ""),
+            amount: Number(a.amount),
+          }))
+        : [];
+      const valid = await strapi
+        .plugin("donations")
+        .service("donation")
+        .validateOrganizationAmounts(split, found.facts.donation.amount);
+      if (!valid.valid) return false;
+      const chosen = await giftsRepository.choose(found.gift.id, now, split);
+      if (!chosen) return false;
+      const gift = await giftsRepository.findById(found.gift.id);
+      if (!gift) return null;
+      try {
+        await emailDonor(gift, "Chosen");
+      } catch (error) {
+        strapi.log.error(
+          `Gift ${gift.id}'s email to its donor wasn't sent: ${describe(error)}`,
+        );
+      }
+      return viewOf(gift, await donationFacts(gift.donationId), now);
+    },
+
+    /**
+     * The gift's email as the form has it so far, for its preview: nothing
+     * is checked or sent, and what's missing is left empty.
+     */
+    async preview(body: unknown) {
+      const input = isRecord(body) ? body : {};
+      const gift = isRecord(input.gift) ? input.gift : {};
+      const str = (value: unknown, max: number) =>
+        typeof value === "string" ? value.trim().slice(0, max) : "";
+      const chooser = gift.chooser === "recipient" ? "recipient" : "donor";
+      const amount =
+        typeof input.amount === "number" && Number.isFinite(input.amount)
+          ? Math.max(0, Math.round(input.amount))
+          : 0;
+      // Only an email where the donor chooses shows the split.
+      const split: Split =
+        chooser === "recipient"
+          ? []
+          : Array.isArray(input.amounts)
+            ? input.amounts
+                .filter(isRecord)
+                .slice(0, 50)
+                .map((a) => ({
+                  organizationInternalId: str(a.organizationInternalId, 64),
+                  amount: Number(a.amount) || 0,
+                }))
+                .filter(({ amount: a }) => a > 0)
+            : [];
+      // What the donor types goes in as they type, without asking again:
+      // the email has places marked for it.
+      const email = await recipientEmail(
+        "gift",
+        {
+          id: null,
+          recipientName: marker("recipientName"),
+          senderName: marker("senderName"),
+          message: marker("message"),
+          wrapper: str(gift.wrapper, 32),
+          locale: toLocale(gift.locale),
+          chooser,
+          chooseBy: null,
+        },
+        { amount, split },
+        // Names only of what the site shows: anyone can ask for a preview.
+        { amountText: marker("amount"), published: true },
+      );
+      let html = email.html;
+      for (const field of PREVIEW_FIELDS) {
+        html = html
+          .split(marker(field))
+          .join(
+            `<span data-preview="${field}"${field === "message" ? ' style="white-space: pre-line;"' : ""}></span>`,
+          );
+      }
+      return { html };
+    },
+
+    /** The calls to make, for the admin panel. */
+    async callsToMake() {
+      const calls = await giftsRepository.findCallsToMake();
+      const ids = [
+        ...new Set(
+          calls.flatMap((call) =>
+            call.donation.organizationDonations.map(
+              (od) => od.organizationInternalId,
+            ),
+          ),
+        ),
+      ];
+      const names = await titles(ids, "et");
+      return calls.map((call) => ({
+        id: call.id,
+        day: call.sendAt.toISOString(),
+        recipientName: call.recipientName,
+        senderName: call.senderName,
+        recipientPhone: call.recipientPhone,
+        message: call.message,
+        locale: call.locale,
+        donationId: call.donation.id,
+        amount: call.donation.amount,
+        donorName: [
+          call.donation.donor?.firstName,
+          call.donation.donor?.lastName,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        split: call.donation.organizationDonations.map((od) => ({
+          title:
+            names.get(od.organizationInternalId) ?? od.organizationInternalId,
+          amount: od.amount,
+        })),
+      }));
+    },
+
+    async markCalled(id: number): Promise<boolean> {
+      return giftsRepository.markCalled(id, new Date());
+    },
+  };
+};

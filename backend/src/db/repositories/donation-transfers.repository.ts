@@ -7,9 +7,9 @@ import {
   count,
   and,
   gte,
-  lt,
   lte,
   isNull,
+  not,
 } from "drizzle-orm";
 import { db, type Database } from "../client";
 import {
@@ -21,6 +21,7 @@ import {
   type NewDonationTransfer,
 } from "../schema";
 import { BankTransactionFilesRepository } from "./bank-transaction-files.repository";
+import { awaitingGiftChoice } from "./gifts.repository";
 
 /**
  * How far `paid out` may drift from `owed` before a transfer round is flagged:
@@ -382,12 +383,19 @@ export class DonationTransfersRepository {
     const [from] = first;
     const [, until] = last;
 
+    // A gift whose recipient chose where it goes counts from when it was
+    // settled, not from its day: its own day's round was made without it.
+    const counted = sql`coalesce((SELECT g.chosen_at FROM gifts g
+      WHERE g.donation_id = ${donations.id} AND g.chooser = 'recipient'),
+      ${donations.datetime})`;
     const rows = await this.database.query.donations.findMany({
       where: and(
         eq(donations.finalized, true),
         isNull(donations.donationTransferId),
-        gte(donations.datetime, from),
-        lt(donations.datetime, until),
+        // A gift's recipient may still change where it goes.
+        not(awaitingGiftChoice(donations.id)),
+        sql`${counted} >= ${from.toISOString()}::timestamp`,
+        sql`${counted} < ${until.toISOString()}::timestamp`,
       ),
       orderBy: [asc(donations.datetime)],
       with: {

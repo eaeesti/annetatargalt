@@ -34,6 +34,29 @@ describe("DonorsRepository", () => {
       expect(donor.lastName).toBe("Doe");
       expect(donor.email).toBe("jane@example.com");
     });
+
+    it("gives a new address the newsletter setting it's given", async () => {
+      const donor = await donorsRepository.create({
+        email: "jane@example.com",
+        newsletter: false,
+        newsletterSource: "donation",
+      });
+
+      expect(donor.newsletter).toBe(false);
+      expect(donor.newsletterSource).toBe("donation");
+    });
+
+    it("gives a known address its own newsletter setting instead", async () => {
+      await createTestDonor({ email: "jane@example.com" });
+      const donor = await donorsRepository.create({
+        email: "Jane@Example.com",
+        newsletter: false,
+        newsletterSource: "donation",
+      });
+
+      expect(donor.newsletter).toBe(true);
+      expect(donor.newsletterSource).toBe("default");
+    });
   });
 
   describe("findById", () => {

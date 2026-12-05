@@ -1,6 +1,7 @@
 import type { Core } from "@strapi/strapi";
 import type { Context } from "koa";
 import { donationsRepository } from "../../../../db/repositories/donations.repository";
+import { giftsRepository } from "../../../../db/repositories/gifts.repository";
 import { auditLog } from "../utils/audit-log";
 import { dayOf, idOf, isRecord } from "../../../../utils/narrow";
 import { EXPORT_ROW_LIMIT, isExport } from "../utils/export";
@@ -111,7 +112,9 @@ export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => ({
 
     await auditLog(ctx, "donations.findOne", String(id));
 
-    return ctx.send({ data: donation });
+    // A gift's, if it's one: who it's for, and how far it's got
+    const gift = await giftsRepository.findByDonationId(id);
+    return ctx.send({ data: { ...donation, gift: gift ?? null } });
   },
 
   // Move a donation between transfer rounds (or clear its round). The only
@@ -144,6 +147,11 @@ export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => ({
       }
       if (result.reason === "transfer-not-found") {
         return ctx.badRequest(`Transfer #${transferId} does not exist`);
+      }
+      if (result.reason === "awaiting-gift-choice") {
+        return ctx.badRequest(
+          "This gift's recipient can still choose where it goes",
+        );
       }
       return ctx.badRequest(
         "Only finalized donations can be added to a transfer round",

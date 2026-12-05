@@ -85,6 +85,24 @@ export interface Events {
    */
   "donation:paid": { revenue: number; currency: "EUR" };
 
+  // The gift form, and the page its recipient opens it on
+  "gift:submitted": {
+    /** All of it, support for the platform included */
+    amount: number;
+    delivery: "email" | "call";
+    /** Who chooses where it goes */
+    chooser: "donor" | "recipient";
+    /** Set to arrive later, not as soon as it's paid */
+    scheduled: boolean;
+    /** The wrapping paper's id, for an email */
+    wrapper?: string;
+    /** Where it goes if the recipient doesn't choose: the donor's own split */
+    own_fallback: boolean;
+  };
+  "gift:failed": { reason: FailureReason };
+  /** The recipient's choice of where it goes: how many causes */
+  "gift:chosen": { causes: number };
+
   // The foreign donation form
   "foreign-donation:submitted": { amount: number };
   "foreign-donation:failed": { reason: FailureReason };

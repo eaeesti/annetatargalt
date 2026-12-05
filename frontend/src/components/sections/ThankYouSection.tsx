@@ -31,6 +31,8 @@ interface DecodedDonation {
     };
     amount: number;
   }>;
+  /** A gift's: who chooses where it goes, the donor or its recipient */
+  gift?: { chooser: string } | null;
 }
 
 interface ThankYouSectionProps extends StrapiThankYouSection {
@@ -60,6 +62,7 @@ export default function ThankYouSection({
   text1,
   text2,
   text3,
+  recipientChoosesText,
   global,
 }: ThankYouSectionProps) {
   const router = useRouter();
@@ -105,6 +108,11 @@ export default function ThankYouSection({
     ...decoded.donation.donor,
     amount: formatAmount(decoded.donation.amount / 100, locale),
   };
+  // A gift whose recipient chooses where it goes: the split it has is only
+  // where it goes if they don't, so the page says so instead of showing it.
+  const recipientChooses =
+    decoded.donation.gift?.chooser === "recipient" &&
+    Boolean(recipientChoosesText);
 
   return (
     <section className="flex h-full grow bg-white px-4 py-24 sm:py-32 lg:px-8">
@@ -125,16 +133,21 @@ export default function ThankYouSection({
             {format(title ?? "", donationForTemplate)}
           </h1>
           <Markdown className="prose-md prose w-full max-w-3xl prose-primary [&>p>strong]:text-primary-700">
-            {format(text1 ?? "", donationForTemplate)}
+            {format(
+              (recipientChooses ? recipientChoosesText : text1) ?? "",
+              donationForTemplate,
+            )}
           </Markdown>
-          <div className="w-full max-w-3xl rounded-xl bg-slate-50 px-8 py-6">
-            <DonationSummary
-              donation={decoded.donation}
-              currency={global.currency}
-              totalText={global.totalText}
-              locale={locale}
-            />
-          </div>
+          {!recipientChooses && (
+            <div className="w-full max-w-3xl rounded-xl bg-slate-50 px-8 py-6">
+              <DonationSummary
+                donation={decoded.donation}
+                currency={global.currency}
+                totalText={global.totalText}
+                locale={locale}
+              />
+            </div>
+          )}
           <Markdown className="prose-md prose w-full max-w-3xl prose-primary">
             {format(text2 ?? "", donationForTemplate)}
           </Markdown>

@@ -6,7 +6,20 @@ interface DonorInput {
   lastName?: string | null;
   email: string;
   idCode?: string | null;
+  /** The donation form's newsletter box, if it had one */
+  newsletter?: boolean;
 }
+
+/**
+ * A new donor's newsletter setting: off, when the donation form asked and
+ * the box was left unticked. That's only a "no" for an address new to us:
+ * one we know keeps its setting (DonorsRepository.create). A "yes" waits
+ * for the money (applyNewsletterChoice).
+ */
+const newsletterOf = ({ newsletter }: DonorInput) =>
+  newsletter === false
+    ? { newsletter: false, newsletterSource: "donation" }
+    : {};
 
 // Knex connection type for raw queries on the Strapi DB
 
@@ -55,6 +68,7 @@ export default () => ({
       lastName: donor.lastName,
       email: donor.email,
       idCode: donor.idCode,
+      ...newsletterOf(donor),
     });
   },
 
@@ -67,12 +81,13 @@ export default () => ({
       firstName: donor.firstName,
       lastName: donor.lastName,
       email: donor.email,
+      ...newsletterOf(donor),
     });
   },
 
-  // The newsletter choice from the donation form, for the donor's address:
-  // a new donor's, or a returning one's either way. Nothing when the form
-  // didn't ask; see setNewsletter for when it doesn't count.
+  // A "yes" to the newsletter from the donation form, once its donation is
+  // paid, for the donor's address. Nothing when the form didn't ask; see
+  // setNewsletter for when it doesn't count.
   async applyNewsletterChoice(donorId: number, newsletter: boolean | null) {
     if (typeof newsletter !== "boolean") return;
     await donorsRepo.setNewsletter(donorId, newsletter);

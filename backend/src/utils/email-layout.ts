@@ -14,6 +14,11 @@ interface EmailLayoutOptions {
    * dedicated to.
    */
   preferences: { url: string; text: string } | null;
+  /**
+   * What the card has at its top, edge to edge, above the email's own
+   * padded HTML, as a gift's wrapped box.
+   */
+  cardTop?: string;
 }
 
 /** How wide the white card is, at most, and its padding, in pixels. */
@@ -79,7 +84,11 @@ export function emailLayout({
   logo,
   footer,
   preferences,
+  cardTop,
 }: EmailLayoutOptions): string {
+  const topRow = cardTop
+    ? `<tr><td style="background: #ffffff; border-radius: 12px 12px 0 0; padding: 0; overflow: hidden;">${cardTop}</td></tr>`
+    : "";
   const logoRow = logo
     ? `<tr><td align="center" style="padding: 0 0 24px;"><img src="${sanitize(emailImageUrl(logo.url))}" width="180" alt="${sanitize(logo.alt)}" style="display: block; border: 0; width: 180px; max-width: 100%; height: auto;"></td></tr>`
     : "";
@@ -110,7 +119,8 @@ export function emailLayout({
 <!--[if mso]><table role="presentation" width="${CARD_WIDTH}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: ${CARD_WIDTH}px;">
 ${logoRow}
-<tr><td class="content" style="background: #ffffff; border-radius: 12px; padding: ${CARD_PADDING}px; font-family: ${FONT}; font-size: 16px; line-height: 1.6; color: ${TEXT};">
+${topRow}
+<tr><td class="content" style="background: #ffffff; border-radius: ${cardTop ? "0 0 12px 12px" : "12px"}; padding: ${CARD_PADDING}px; font-family: ${FONT}; font-size: 16px; line-height: 1.6; color: ${TEXT};">
 ${body}
 </td></tr>
 ${footerRow}

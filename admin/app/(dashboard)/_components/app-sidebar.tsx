@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Phone,
   Repeat,
   Send,
   Users,
@@ -35,6 +36,7 @@ const navLinks = [
   { href: "/transfers", label: "Transfers", icon: Send },
   { href: "/organizations", label: "Organizations", icon: Building2 },
   { href: "/emails", label: "Emails", icon: Mail },
+  { href: "/calls", label: "Calls", icon: Phone },
   { href: "/statement", label: "Statement import", icon: FileUp },
   { href: "/transactions", label: "Transactions", icon: Landmark },
 ];

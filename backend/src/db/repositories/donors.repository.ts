@@ -126,7 +126,8 @@ export class DonorsRepository {
    * A new donor row. One with an address that has rows already gets the
    * address's email settings, as sending decides them: the rows that gave
    * decide once one has, so a new row with every email on would turn back
-   * on what was turned off before the address first gave.
+   * on what was turned off before the address first gave. The newsletter
+   * setting given here is only for a new address.
    */
   async create(data: Partial<NewDonor> & { email: string }): Promise<Donor> {
     const address = data.email.trim()
@@ -141,6 +142,8 @@ export class DonorsRepository {
         firstName: data.firstName || null,
         lastName: data.lastName || null,
         email: data.email,
+        newsletter: data.newsletter,
+        newsletterSource: data.newsletterSource,
         ...address,
       })
       .returning();

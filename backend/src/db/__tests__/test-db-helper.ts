@@ -18,6 +18,7 @@ import {
   bankTransactions,
   bankTransactionFiles,
   senderDonorAliases,
+  gifts,
   type Donor,
   type NewDonor,
   type Donation,
@@ -32,6 +33,8 @@ import {
   type NewDonationTransfer,
   type BankTransaction,
   type NewBankTransaction,
+  type Gift,
+  type NewGift,
 } from "../schema";
 import { sql } from "drizzle-orm";
 
@@ -44,6 +47,7 @@ export async function cleanDatabase(): Promise<void> {
   await db.delete(emailSends); // FK → email_campaigns, donors
   await db.delete(emailCampaigns);
   await db.delete(organizationDonations);
+  await db.delete(gifts); // FK → donations
   await db.delete(donations); // FK → bank_transactions, donors, ...
   await db.delete(bankTransactionFiles); // FK → bank_transactions
   await db.delete(bankTransactions);
@@ -220,6 +224,34 @@ export async function createTestBankTransaction(
     .returning();
   if (!row) throw new Error("Failed to insert test bank transaction");
   return row;
+}
+
+/**
+ * A gift, for a donation of its own made with it unless `donationId` is
+ * given: by email, the recipient choosing, due now.
+ */
+export async function createTestGift(
+  data: Partial<NewGift> = {},
+): Promise<Gift> {
+  const donationId = data.donationId ?? (await createTestDonation()).id;
+  const [gift] = await db
+    .insert(gifts)
+    .values({
+      delivery: "email",
+      recipientName: "Mari",
+      senderName: "Jaan",
+      recipientEmail: "mari@example.com",
+      replyTo: "jaan@example.com",
+      wrapper: "red-dots",
+      locale: "et",
+      sendAt: new Date(),
+      chooser: "recipient",
+      ...data,
+      donationId,
+    })
+    .returning();
+  if (!gift) throw new Error("Failed to insert test gift");
+  return gift;
 }
 
 /**

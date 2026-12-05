@@ -32,6 +32,42 @@ function wallClock(instant: Date) {
   };
 }
 
+/** The hour an instant is in Estonia, 0 to 23. */
+export function estonianHour(instant: Date): number {
+  return wallClock(instant).hour;
+}
+
+/**
+ * The instant an Estonian clock shows a day's whole hour; month from 0, out
+ * of range as with Date.UTC. On the night the clocks go forward, an hour
+ * that's skipped is the one after it; on the night they go back, an hour
+ * that's there twice is its second.
+ */
+export function estonianTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+): Date {
+  const asIfUtc = Date.UTC(year, month, day, hour);
+  const offsetAt = (instant: number) => {
+    const clock = wallClock(new Date(instant));
+    return (
+      Date.UTC(
+        clock.year,
+        clock.month,
+        clock.day,
+        clock.hour,
+        clock.minute,
+        clock.second,
+      ) - instant
+    );
+  };
+  // The offset where a first guess lands is the one in force at that hour.
+  const guess = asIfUtc - offsetAt(asIfUtc);
+  return new Date(asIfUtc - offsetAt(guess));
+}
+
 /** The date an instant falls on in Estonia; month from 0. */
 export function estonianDate(instant: Date) {
   const { year, month, day } = wallClock(instant);

@@ -51,3 +51,8 @@ export function validateEmail(string: string): boolean {
   );
   return emailRegex.test(string);
 }
+
+/** A label without the note in brackets at its end, as "(optional)". */
+export function withoutNote(label: string | null) {
+  return label?.replace(/\s*\([^)]*\)\s*$/, "") ?? null;
+}

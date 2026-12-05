@@ -127,6 +127,8 @@ export function backendEnv(): Record<string, string> {
     SERVER_PROXY: "",
     INTERNAL_NETWORKS: "",
     EXTERNAL_RETURN_ORIGINS: "",
+    // Gifts that are due go out within a second, not a minute
+    GIFT_TICK_MS: "1000",
     STRAPI_TELEMETRY_DISABLED: "true",
     BROWSER: "none",
   };

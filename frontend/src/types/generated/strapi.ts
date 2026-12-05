@@ -64,6 +64,59 @@ export interface StrapiFooterColumn {
   links: StrapiLink[];
 }
 
+export interface StrapiGiftForm {
+  id: number;
+  stepGiftText: string | null;
+  stepDonationText: string | null;
+  recipientNameText: string | null;
+  senderNameText: string | null;
+  deliveryText: string | null;
+  emailDeliveryText: string | null;
+  callDeliveryText: string | null;
+  callDescription: string | null;
+  recipientEmailText: string | null;
+  recipientPhoneText: string | null;
+  phoneErrorText: string | null;
+  contactDeletionText: string | null;
+  messageText: string | null;
+  messageCountText: string | null;
+  localeText: string | null;
+  whenText: string | null;
+  nowText: string | null;
+  laterText: string | null;
+  dateText: string | null;
+  hourText: string | null;
+  dateErrorText: string | null;
+  wrapperText: string | null;
+  chooserText: string | null;
+  donorChoosesText: string | null;
+  recipientChoosesText: string | null;
+  recipientChoosesDescription: string | null;
+  ownSplitDescription: string | null;
+  changeSplitText: string | null;
+  recommendedSplitText: string | null;
+  chooseMyselfText: string | null;
+  minimumAmountText: string | null;
+  previewTitle: string | null;
+  previewEmailText: string | null;
+  previewPageText: string | null;
+  showPreviewText: string | null;
+  callPreviewText: string | null;
+  callPreviewIntro: string | null;
+  openButtonText: string | null;
+  openHeading: string | null;
+  openFromText: string | null;
+  openAmountText: string | null;
+  chooseTitle: string | null;
+  chooseText: string | null;
+  chooseButtonText: string | null;
+  chosenTitle: string | null;
+  settledTitle: string | null;
+  invalidLinkText: string | null;
+  goneText: string | null;
+  ctaText: string | null;
+}
+
 export interface StrapiImage {
   id: number;
   file: StrapiMedia | null;
@@ -89,6 +142,12 @@ export interface StrapiLink {
   text: string | null;
   href: string | null;
   newTab: boolean | null;
+}
+
+export interface StrapiOrganizationShare {
+  id: number;
+  organizationInternalId: string | null;
+  percent: number | null;
 }
 
 export interface StrapiPartnerOrganization {
@@ -125,7 +184,15 @@ export interface StrapiQuestion {
 
 export interface StrapiSocialMediaLink {
   id: number;
-  type: "facebook" | "instagram" | "twitter" | "youtube" | "tiktok" | "github" | "linkedin" | null;
+  type:
+    | "facebook"
+    | "instagram"
+    | "twitter"
+    | "youtube"
+    | "tiktok"
+    | "github"
+    | "linkedin"
+    | null;
   href: string | null;
 }
 
@@ -291,6 +358,7 @@ export interface StrapiDonationSection {
   paymentMethodText: string | null;
   paymentInitiationText: string | null;
   cardPaymentsText: string | null;
+  gift: StrapiGiftForm | null;
 }
 
 export interface StrapiEmailPreferencesSection {
@@ -336,6 +404,11 @@ export interface StrapiForeignDonationSection {
   nextButtonText: string | null;
   donateButtonText: string | null;
   termsText: string | null;
+}
+
+export interface StrapiGiftOpenSection {
+  id: number;
+  __component: "sections.gift-open-section";
 }
 
 export interface StrapiHeaderSection {
@@ -489,6 +562,7 @@ export interface StrapiThankYouSection {
   text1: string | null;
   text2: string | null;
   text3: string | null;
+  recipientChoosesText: string | null;
 }
 
 export interface StrapiBlogHeaderSection {
@@ -560,6 +634,7 @@ export type StrapiSection =
   | StrapiMapSection
   | StrapiIncomeCalculatorSection
   | StrapiEmailPreferencesSection
+  | StrapiGiftOpenSection
   | StrapiSpecialHeaderSection
   | StrapiCauseOrganizationsSection
   | StrapiEntityTextSection
@@ -675,6 +750,28 @@ export interface StrapiEmailConfig {
   externalRecurringConfirmationSubject: string | null;
   footerText: string | null;
   preferencesLinkText: string | null;
+  giftSubject: string | null;
+  giftHeading: string | null;
+  giftText: string | null;
+  giftOpenText: string | null;
+  giftOpenButton: string | null;
+  giftSummaryTitle: string | null;
+  giftAboutText: string | null;
+  giftReminderSubject: string | null;
+  giftReminderText: string | null;
+  giftConfirmationSubject: string | null;
+  giftConfirmationText: string | null;
+  giftConfirmationHtml: string | null;
+  giftChosenSubject: string | null;
+  giftChosenText: string | null;
+  giftChosenHtml: string | null;
+  giftDefaultedSubject: string | null;
+  giftDefaultedText: string | null;
+  giftDefaultedHtml: string | null;
+  giftDeliveryNowText: string | null;
+  giftDeliveryLaterText: string | null;
+  giftDeliveryCallText: string | null;
+  giftChoiceText: string | null;
   locale: string | null;
   localizations?: { locale: string | null; slug?: string | null }[];
   createdAt: string | null;
@@ -709,6 +806,9 @@ export interface StrapiGlobal {
   externalOrganizationInternalId: string | null;
   topBannerText: string | null;
   languageName: string | null;
+  giftMinimumAmount: number | null;
+  giftChooseDays: number | null;
+  giftDefaultSplit: StrapiOrganizationShare[];
   locale: string | null;
   localizations?: { locale: string | null; slug?: string | null }[];
   createdAt: string | null;

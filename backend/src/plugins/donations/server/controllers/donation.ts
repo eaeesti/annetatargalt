@@ -4,11 +4,13 @@ import montonio, {
   type MontonioDecodedToken,
 } from "../../../../utils/montonio";
 import { DonationsRepository } from "../../../../db/repositories/donations.repository";
+import { giftsRepository } from "../../../../db/repositories/gifts.repository";
 import {
   FixedWindowLimiter,
   isInternalAddress,
 } from "../../../../utils/rate-limiter";
 import { isAllowedReturnUrl } from "../../../../utils/return-url";
+import { withoutEmailAddresses } from "../../../../utils/string";
 
 const donationsRepo = new DonationsRepository();
 
@@ -256,7 +258,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // the donor's newsletter choice, so a failure is logged rather than
     // answered with an error: Montonio would only retry, and the retry would
     // find the donation already finalized.
-    // A "no" counted when the donation was made; a "yes" counts now.
+    // A "yes" counts now; an unticked box only ever set a new address's.
     if (finalized.donorId && finalized.newsletter === true) {
       try {
         await strapi
@@ -271,15 +273,29 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     }
 
     const service = strapi.plugin("donations").service("donation");
+    // A gift's donor gets a receipt that says when it's on its way, and its
+    // recipient their email, if it's due already. Without a template for
+    // that receipt, the usual one goes.
+    let giftReceipt = false;
+    try {
+      giftReceipt = await strapi
+        .plugin("donations")
+        .service("gift")
+        .afterPaid(id);
+    } catch (error) {
+      strapi.log.error(
+        `Donation ${id}'s gift wasn't handled: ${withoutEmailAddresses(String(error))}`,
+      );
+    }
     try {
       if (donation.externalDonation) {
         await service.sendExternalConfirmationEmail(id);
-      } else {
+      } else if (!giftReceipt) {
         await service.sendConfirmationEmail(id);
       }
     } catch (error) {
       strapi.log.error(
-        `Donation ${id}'s confirmation email wasn't sent: ${String(error)}`,
+        `Donation ${id}'s confirmation email wasn't sent: ${withoutEmailAddresses(String(error))}`,
       );
     }
 
@@ -340,12 +356,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // that gates this isn't forgeable, but it can still leak via browser
     // history, referrers, or a shared link, so don't hand back more of the
     // donor's data than the page renders.
+    // A gift's recipient may choose where it goes, which the page says
+    // instead of the split: only that of the gift.
+    const gift = await giftsRepository.findByDonationId(id);
     return ctx.send({
       donation: {
         ...donation,
         donor: donation.donor
           ? { firstName: donation.donor.firstName }
           : undefined,
+        gift: gift ? { chooser: gift.chooser } : null,
       },
     });
   },

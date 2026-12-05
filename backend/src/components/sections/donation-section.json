@@ -215,6 +215,11 @@
     "cardPaymentsText": {
       "type": "string",
       "default": "Kaardimakse"
+    },
+    "gift": {
+      "type": "component",
+      "repeatable": false,
+      "component": "elements.gift-form"
     }
   }
 }

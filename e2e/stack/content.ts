@@ -74,6 +74,34 @@ export const TEXT = {
   blogPostTitle: "A first post",
   textPageText: "Plain text page body.",
   calculatorTitle: "How rich are you?",
+  giftTitle: "Give a gift",
+  enGiftTitle: "Give a gift (en)",
+  giftSubject: "A gift from",
+  giftReminderSubject: "Your gift is waiting",
+  giftConfirmationSubject: "Your gift is on its way",
+  giftChosenSubject: "Your gift was chosen for by",
+  giftDefaultedSubject: "Your gift went as we recommend",
+  giftChosenTitle: "Thank you! It goes here:",
+};
+
+/** Where a gift goes until its recipient chooses. */
+export const GIFT_SPLIT = [
+  { org: "fund", percent: 60 },
+  { org: "climateFund", percent: 30 },
+  { org: "tip", percent: 10 },
+] as const;
+
+/** The gift form's texts the tests read; the rest are filled in. */
+const GIFT_TEXTS = {
+  messageCountText: "<%= count %>/<%= max %>",
+  recipientChoosesDescription: "They have <%= days %> days to choose.",
+  minimumAmountText: "At least <%= amount %>.",
+  callPreviewText: "Hello <%= name %>, <%= donor %> gave <%= amount %>.",
+  openHeading: "<%= name %>, you've got a gift",
+  openFromText: "From <%= donor %>",
+  openAmountText: "<%= donor %> gave <%= amount %> in your name.",
+  chooseText: "Choose by <%= date %>.",
+  chosenTitle: TEXT.giftChosenTitle,
 };
 
 /** A section: its component and the fields that matter. */
@@ -160,6 +188,7 @@ export const PAGES: PageContent[] = [
         requiredFieldText: "<%= field %> is required.",
         stillNeededText: "Still needed: <%= items %>.",
         banks: [{ bank: "swedbank" }, { bank: "seb" }, { bank: "lhv" }],
+        gift: null,
       },
     ],
     en: {
@@ -174,8 +203,52 @@ export const PAGES: PageContent[] = [
           amount3: 60,
           causes: ["health", "climate"],
           banks: [{ bank: "swedbank" }],
+          gift: null,
         },
       ],
+    },
+  },
+  {
+    name: "Gift",
+    slug: "kingi",
+    sections: [
+      {
+        __component: "sections.donation-section",
+        title: TEXT.giftTitle,
+        amount1: 10,
+        amount2: 30,
+        amount3: 60,
+        causes: ["health", "climate"],
+        requiredFieldText: "<%= field %> is required.",
+        stillNeededText: "Still needed: <%= items %>.",
+        gift: GIFT_TEXTS,
+      },
+    ],
+    en: {
+      name: "Gift",
+      slug: "gift",
+      sections: [
+        {
+          __component: "sections.donation-section",
+          title: TEXT.enGiftTitle,
+          amount1: 10,
+          amount2: 30,
+          amount3: 60,
+          causes: ["health", "climate"],
+          stillNeededText: "Still needed: <%= items %>.",
+          gift: GIFT_TEXTS,
+        },
+      ],
+    },
+  },
+  {
+    name: "Gift opened",
+    slug: "sinu-kingitus",
+    sections: [{ __component: "sections.gift-open-section" }],
+    en: {
+      name: "Gift opened",
+      slug: "your-gift",
+      sections: [{ __component: "sections.gift-open-section" }],
     },
   },
   {

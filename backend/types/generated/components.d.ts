@@ -77,6 +77,65 @@ export interface ElementsFooterColumn extends Struct.ComponentSchema {
   };
 }
 
+export interface ElementsGiftForm extends Struct.ComponentSchema {
+  collectionName: 'components_elements_gift_forms';
+  info: {
+    description: 'Makes a donation section the gift form, with these texts';
+    displayName: 'GiftForm';
+  };
+  attributes: {
+    callDeliveryText: Schema.Attribute.String;
+    callDescription: Schema.Attribute.Text;
+    callPreviewIntro: Schema.Attribute.String;
+    callPreviewText: Schema.Attribute.Text;
+    changeSplitText: Schema.Attribute.String;
+    chooseButtonText: Schema.Attribute.String;
+    chooseMyselfText: Schema.Attribute.String;
+    chooserText: Schema.Attribute.String;
+    chooseText: Schema.Attribute.Text;
+    chooseTitle: Schema.Attribute.String;
+    chosenTitle: Schema.Attribute.String;
+    contactDeletionText: Schema.Attribute.String;
+    ctaText: Schema.Attribute.RichText;
+    dateErrorText: Schema.Attribute.String;
+    dateText: Schema.Attribute.String;
+    deliveryText: Schema.Attribute.String;
+    donorChoosesText: Schema.Attribute.String;
+    emailDeliveryText: Schema.Attribute.String;
+    goneText: Schema.Attribute.String;
+    hourText: Schema.Attribute.String;
+    invalidLinkText: Schema.Attribute.String;
+    laterText: Schema.Attribute.String;
+    localeText: Schema.Attribute.String;
+    messageCountText: Schema.Attribute.String;
+    messageText: Schema.Attribute.String;
+    minimumAmountText: Schema.Attribute.String;
+    nowText: Schema.Attribute.String;
+    openAmountText: Schema.Attribute.String;
+    openButtonText: Schema.Attribute.String;
+    openFromText: Schema.Attribute.String;
+    openHeading: Schema.Attribute.String;
+    ownSplitDescription: Schema.Attribute.Text;
+    phoneErrorText: Schema.Attribute.String;
+    previewEmailText: Schema.Attribute.String;
+    previewPageText: Schema.Attribute.String;
+    previewTitle: Schema.Attribute.String;
+    recipientChoosesDescription: Schema.Attribute.Text;
+    recipientChoosesText: Schema.Attribute.String;
+    recipientEmailText: Schema.Attribute.String;
+    recipientNameText: Schema.Attribute.String;
+    recipientPhoneText: Schema.Attribute.String;
+    recommendedSplitText: Schema.Attribute.String;
+    senderNameText: Schema.Attribute.String;
+    settledTitle: Schema.Attribute.String;
+    showPreviewText: Schema.Attribute.String;
+    stepDonationText: Schema.Attribute.String;
+    stepGiftText: Schema.Attribute.String;
+    whenText: Schema.Attribute.String;
+    wrapperText: Schema.Attribute.String;
+  };
+}
+
 export interface ElementsImage extends Struct.ComponentSchema {
   collectionName: 'components_elements_images';
   info: {
@@ -122,6 +181,28 @@ export interface ElementsLink extends Struct.ComponentSchema {
     href: Schema.Attribute.String;
     newTab: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     text: Schema.Attribute.String;
+  };
+}
+
+export interface ElementsOrganizationShare extends Struct.ComponentSchema {
+  collectionName: 'components_elements_organization_shares';
+  info: {
+    description: "An organization's share of a split, in whole percents";
+    displayName: 'OrganizationShare';
+  };
+  attributes: {
+    organizationInternalId: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 64;
+      }>;
+    percent: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 100;
+          min: 1;
+        },
+        number
+      >;
   };
 }
 
@@ -394,6 +475,7 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     emailErrorText: Schema.Attribute.String;
     emailText: Schema.Attribute.String;
     firstNameText: Schema.Attribute.String;
+    gift: Schema.Attribute.Component<'elements.gift-form', false>;
     idCodeDescription: Schema.Attribute.String;
     idCodeErrorText: Schema.Attribute.String;
     idCodeText: Schema.Attribute.String;
@@ -498,6 +580,15 @@ export interface SectionsForeignDonationSection extends Struct.ComponentSchema {
       Schema.Attribute.DefaultTo<'I agree with the [terms and conditions](/annetustingimused).'>;
     title: Schema.Attribute.String & Schema.Attribute.DefaultTo<'Donate'>;
   };
+}
+
+export interface SectionsGiftOpenSection extends Struct.ComponentSchema {
+  collectionName: 'components_sections_gift_open_sections';
+  info: {
+    description: "The page a gift's link opens: the gift, to unwrap. Its texts are the gift form's (a donation section's gift texts)";
+    displayName: 'GiftOpenSection';
+  };
+  attributes: {};
 }
 
 export interface SectionsHeaderSection extends Struct.ComponentSchema {
@@ -719,6 +810,7 @@ export interface SectionsThankYouSection extends Struct.ComponentSchema {
     displayName: 'ThankYouSection';
   };
   attributes: {
+    recipientChoosesText: Schema.Attribute.RichText;
     text1: Schema.Attribute.RichText;
     text2: Schema.Attribute.RichText;
     text3: Schema.Attribute.RichText;
@@ -810,9 +902,11 @@ declare module '@strapi/strapi' {
       'elements.button': ElementsButton;
       'elements.cost-example': ElementsCostExample;
       'elements.footer-column': ElementsFooterColumn;
+      'elements.gift-form': ElementsGiftForm;
       'elements.image': ElementsImage;
       'elements.income-family': ElementsIncomeFamily;
       'elements.link': ElementsLink;
+      'elements.organization-share': ElementsOrganizationShare;
       'elements.partner-organisation': ElementsPartnerOrganisation;
       'elements.person': ElementsPerson;
       'elements.power-column': ElementsPowerColumn;
@@ -832,6 +926,7 @@ declare module '@strapi/strapi' {
       'sections.email-preferences-section': SectionsEmailPreferencesSection;
       'sections.faq-section': SectionsFaqSection;
       'sections.foreign-donation-section': SectionsForeignDonationSection;
+      'sections.gift-open-section': SectionsGiftOpenSection;
       'sections.header-section': SectionsHeaderSection;
       'sections.hero-section': SectionsHeroSection;
       'sections.income-calculator-section': SectionsIncomeCalculatorSection;

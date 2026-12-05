@@ -2,7 +2,9 @@ import qs from "qs";
 import { draftMode } from "next/headers";
 import { notFound } from "next/navigation";
 import type {
+  StrapiDonationSection,
   StrapiEmailPreferencesSection,
+  StrapiGiftOpenSection,
   StrapiGlobal,
   StrapiPage,
   StrapiSpecialPage,
@@ -342,6 +344,110 @@ export async function emailPreferencesPath(locale: Locale): Promise<string> {
     }
   } catch (error) {
     console.error(`The email settings page couldn't be found: ${error}`);
+  }
+  return localePrefix(locale) || "/";
+}
+
+const DONATION_SECTION: StrapiDonationSection["__component"] =
+  "sections.donation-section";
+const GIFT_OPEN_SECTION: StrapiGiftOpenSection["__component"] =
+  "sections.gift-open-section";
+
+/** The slug of the page with the gift form in a language, if any. */
+async function findGiftFormSlug(locale: Locale): Promise<string | null> {
+  const pages = await fetchAllAPI<{
+    slug: string | null;
+    sections?: { __component: string; gift?: unknown }[] | null;
+  }>(
+    "/pages",
+    {
+      locale,
+      fields: ["slug"],
+      populate: {
+        sections: {
+          on: {
+            [DONATION_SECTION]: {
+              fields: ["title"],
+              populate: { gift: { fields: ["openButtonText"] } },
+            },
+          },
+        },
+      },
+    },
+    headersWithAuthToken(),
+  );
+  return (
+    pages.find((p) =>
+      p.sections?.some((s) => s.__component === DONATION_SECTION && s.gift),
+    )?.slug ?? null
+  );
+}
+
+/**
+ * The gift form's section in a language, with all its texts: the gift's
+ * own page shows them, and the form's preview in the recipient's language.
+ * Null when the language has no gift form, or the CMS can't be read.
+ */
+export async function findGiftFormSection(
+  locale: Locale,
+): Promise<StrapiDonationSection | null> {
+  try {
+    const slug = await findGiftFormSlug(locale);
+    if (!slug) return null;
+    const response = await fetchAPI<{ data: StrapiPage[] }>(
+      "/pages",
+      { filters: { slug }, locale, populate: "*" },
+      headersWithAuthToken(),
+    );
+    const section = response.data?.[0]?.sections?.find(
+      (s) => s.__component === DONATION_SECTION && s.gift,
+    );
+    return section?.__component === DONATION_SECTION ? section : null;
+  } catch (error) {
+    console.error(`The gift form couldn't be read: ${error}`);
+    return null;
+  }
+}
+
+/** The path of the gift's own page in a language, if any. */
+async function findGiftPage(locale: Locale): Promise<string | null> {
+  const pages = await fetchAllAPI<{
+    slug: string | null;
+    sections?: { __component: string }[] | null;
+  }>(
+    "/pages",
+    {
+      locale,
+      fields: ["slug"],
+      populate: {
+        sections: { on: { [GIFT_OPEN_SECTION]: { fields: ["id"] } } },
+      },
+    },
+    headersWithAuthToken(),
+  );
+  const page = pages.find((p) =>
+    p.sections?.some((s) => s.__component === GIFT_OPEN_SECTION),
+  );
+  return page?.slug ? pagePath(page.slug, locale) : null;
+}
+
+/**
+ * Where a gift's link goes: the gift's own page, in a language, which opens
+ * the gift whose token is in the link. Looked up as the email settings page
+ * is (emailPreferencesPath), with the Estonian page when the language has
+ * none, and the front page when there's none at all.
+ */
+export async function giftPath(locale: Locale): Promise<string> {
+  try {
+    const page = await findGiftPage(locale);
+    if (page) return page;
+    console.error(`No page in "${locale}" opens a gift`);
+    if (locale !== DEFAULT_LOCALE) {
+      const estonian = await findGiftPage(DEFAULT_LOCALE);
+      if (estonian) return estonian;
+    }
+  } catch (error) {
+    console.error(`The gift page couldn't be found: ${error}`);
   }
   return localePrefix(locale) || "/";
 }

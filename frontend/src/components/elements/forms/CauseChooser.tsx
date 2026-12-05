@@ -7,7 +7,11 @@ import type { CharityPickerTexts } from "./CharityPicker";
 import SplitBar from "./SplitBar";
 import type Proportions from "@/utils/proportions";
 import type { ProportionKey } from "@/utils/proportions";
-import type { StrapiCause } from "@/types/generated/strapi";
+import type {
+  StrapiCause,
+  StrapiDonationSection,
+  StrapiGlobal,
+} from "@/types/generated/strapi";
 import type { Locale } from "@/utils/locale";
 import {
   SUPPORT_KEY,
@@ -38,6 +42,51 @@ export interface CauseChooserTexts extends CharityPickerTexts {
   splitHint: string | null;
 }
 
+/** A donation section's texts for the chooser. */
+export function causeChooserTexts(
+  section: StrapiDonationSection,
+  global: StrapiGlobal,
+): CauseChooserTexts {
+  return {
+    legend: section.chooseOrganizationsText,
+    hint: section.causesHintText,
+    notChosen: section.notChosenText,
+    support: section.supportOptionText,
+    supportDescription: section.supportOptionDescription,
+    specifyCharities: section.specifyCharitiesText,
+    editCharities: section.editCharitiesText,
+    adjustSplit: section.adjustSplitText,
+    splitEvenly: section.splitEvenlyText,
+    resetSplit: section.resetSplitText,
+    splitHint: section.splitHintText,
+    title: section.charitiesTitle,
+    text: section.charitiesText,
+    chooseCharity: section.chooseCharityText,
+    confirm: section.charitiesConfirmText,
+    cancel: section.charitiesCancelText,
+    close: global.closeText,
+    learnMore: section.learnMoreText,
+    recommended: section.recommendedText,
+  };
+}
+
+/**
+ * A donation section's causes, as the chooser takes them: without the
+ * organizations that take no donations.
+ */
+export function activeCauses(section: StrapiDonationSection): {
+  data: StrapiCause[];
+} {
+  return {
+    data: (section.causes || []).map((cause) => ({
+      ...cause,
+      organizations: cause.organizations.filter(
+        (organization) => organization.active,
+      ),
+    })),
+  };
+}
+
 interface CauseChooserProps {
   causes: { data: StrapiCause[] };
   /** The platform's organization, which support goes to; none, no support. */
@@ -48,6 +97,8 @@ interface CauseChooserProps {
   money: (amount: number) => string;
   texts: CauseChooserTexts;
   locale: Locale;
+  /** Whether its use counts in the donation form's events: a gift's doesn't */
+  tracked?: boolean;
 }
 
 const hasInternalId = <T extends { internalId: string | null }>(
@@ -67,8 +118,30 @@ interface ChoiceCardProps {
   share: number;
   /** Under the share: its amount or "Not chosen"; none, when listed below. */
   amountText: string | null;
+  /**
+   * The widest the amount can be, and "not chosen": the share's column is
+   * as wide as them, so the text beside it wraps the same as the split
+   * changes.
+   */
+  widest: string[];
   /** Under it all: where it goes, each with its amount. */
   children?: React.ReactNode;
+}
+
+/**
+ * Hidden text that only makes what it's in as wide as itself: no taller, and
+ * not read out. With digits all as wide (tabular-nums), the widest an amount
+ * can be keeps its column from changing as the amount does.
+ */
+function WidthOf({ text, className }: { text: string; className?: string }) {
+  return (
+    <span
+      aria-hidden={true}
+      className={classes("invisible block h-0 overflow-hidden", className)}
+    >
+      {text}
+    </span>
+  );
 }
 
 /**
@@ -83,6 +156,7 @@ function ChoiceCard({
   describedBy,
   share,
   amountText,
+  widest,
   children,
 }: ChoiceCardProps) {
   return (
@@ -130,16 +204,24 @@ function ChoiceCard({
           <span
             className={classes(
               on ? "text-primary-700" : "text-slate-500",
-              "block text-lg leading-6 font-bold",
+              "block text-lg leading-6 font-bold tabular-nums",
             )}
           >
             {share}%
           </span>
           {amountText !== null && (
-            <span className="block text-[13px] leading-[18px] text-slate-500">
+            <span className="block text-[13px] leading-[18px] text-slate-500 tabular-nums">
               {amountText}
             </span>
           )}
+          <WidthOf text="100%" className="text-lg font-bold tabular-nums" />
+          {widest.map((text) => (
+            <WidthOf
+              key={text}
+              text={text}
+              className="text-[13px] tabular-nums"
+            />
+          ))}
         </label>
       </div>
       {children}
@@ -162,7 +244,9 @@ export default function CauseChooser({
   money,
   texts,
   locale,
+  tracked = true,
 }: CauseChooserProps) {
+  const note: typeof track = tracked ? track : () => undefined;
   const [pickerCause, setPickerCause] = useState<number | null>(null);
   const idPrefix = useId();
   const chosen = proportions.chosenKeys();
@@ -199,7 +283,7 @@ export default function CauseChooser({
   // only Reset split (or Split evenly) starts it over. See toggledShares.
   // `name` is what analytics calls it.
   const toggle = (key: ProportionKey, name: string) => {
-    track("cause:toggled", { cause: name, chosen: !chosen.includes(key) });
+    note("cause:toggled", { cause: name, chosen: !chosen.includes(key) });
     setProportions(
       proportions.withShares(
         keys,
@@ -225,6 +309,9 @@ export default function CauseChooser({
   const pickedProportions = picked && proportions.get(picked.id).proportions;
   const supportInputId = `${idPrefix}-support`;
   const supportDescriptionId = `${idPrefix}-support-description`;
+  // The widest an amount can be: the whole of it, with cents
+  const widestAmount = money(Math.floor(amount) + 0.88);
+  const widest = [texts.notChosen ?? "", widestAmount].filter(Boolean);
 
   return (
     <fieldset className="mt-2 flex flex-col gap-3">
@@ -247,7 +334,7 @@ export default function CauseChooser({
           <button
             type="button"
             onClick={() => {
-              track("charity-picker:opened", { cause: causeName(cause) });
+              note("charity-picker:opened", { cause: causeName(cause) });
               setPickerCause(cause.id);
             }}
             aria-label={`${text ?? ""}: ${cause.title ?? ""}`}
@@ -285,6 +372,7 @@ export default function CauseChooser({
             share={proportions.getProportion(cause.id)}
             // Once ticked, the amounts are listed with where they go.
             amountText={on ? null : texts.notChosen}
+            widest={widest}
           >
             {/* Where it goes: the cause's fund, as it starts, or the
                 charities the donor picked, each with its amount. */}
@@ -306,8 +394,9 @@ export default function CauseChooser({
                             </span>
                           )}
                       </span>
-                      <span className="flex-none font-semibold whitespace-nowrap text-slate-700">
+                      <span className="flex-none text-right font-semibold whitespace-nowrap text-slate-700 tabular-nums">
                         {money(part)}
+                        <WidthOf text={widestAmount} />
                       </span>
                     </li>
                   ))}
@@ -347,6 +436,7 @@ export default function CauseChooser({
           }
           share={supportShare(proportions)}
           amountText={supportOn ? money(amounts.support) : texts.notChosen}
+          widest={widest}
         />
       )}
       {chosenChoices.length > 1 && (
@@ -359,7 +449,7 @@ export default function CauseChooser({
               <button
                 type="button"
                 onClick={() => {
-                  track("donation-split:changed", { how: "reset" });
+                  note("donation-split:changed", { how: "reset" });
                   setProportions(startOver());
                 }}
                 className="cursor-pointer py-1.5 text-sm font-semibold text-primary-700 underline hover:opacity-70"
@@ -382,7 +472,7 @@ export default function CauseChooser({
                 ),
               )
             }
-            onMoved={() => track("donation-split:changed", { how: "moved" })}
+            onMoved={() => note("donation-split:changed", { how: "moved" })}
             locale={locale}
           />
           {texts.splitHint && (
@@ -420,7 +510,7 @@ export default function CauseChooser({
           }
           proportions={pickedProportions}
           onConfirm={(subs) => {
-            track("charity-picker:confirmed", {
+            note("charity-picker:confirmed", {
               cause: causeName(picked),
               charities: subs.chosenKeys().length,
               fund_only: isFundOnly(picked, subs),

@@ -157,7 +157,7 @@ function restoreFields(
     dedicationEmail,
     dedicationMessage,
     paymentMethod,
-    newsletter: typeof newsletter === "boolean" ? newsletter : true,
+    newsletter: typeof newsletter === "boolean" ? newsletter : false,
   };
 }
 

@@ -44,3 +44,4 @@ export {
   emailCampaignsRepository,
   EmailCampaignsRepository,
 } from "./email-campaigns.repository";
+export { giftsRepository, GiftsRepository } from "./gifts.repository";

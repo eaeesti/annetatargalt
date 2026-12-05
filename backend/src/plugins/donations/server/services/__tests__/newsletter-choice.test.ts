@@ -43,10 +43,10 @@ describe("the newsletter choice on the donation form", () => {
     });
   });
 
-  it("counts a no from the donor's own address at once", async () => {
+  it("leaves a returning donor's setting as it is when the box isn't ticked", async () => {
     await donating(" Mari@Example.org", false);
 
-    expect(donorService.applyNewsletterChoice).toHaveBeenCalledWith(3, false);
+    expect(donorService.applyNewsletterChoice).not.toHaveBeenCalled();
     expect(createSingleDonation).toHaveBeenCalledWith(
       expect.objectContaining({
         donation: expect.objectContaining({ newsletter: false }),

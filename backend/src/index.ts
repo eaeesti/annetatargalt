@@ -2,7 +2,9 @@ import type { Core } from "@strapi/strapi";
 import { pool } from "./db/client";
 import { BRIDGEABLE_ADMIN_ROLE_CODES } from "./utils/admin-roles";
 import { migrateImageFields, requireImageDescriptions } from "./image-fields";
+import { stopGifts } from "./plugins/donations/server/bootstrap";
 import { guardOrganizationDeletes } from "./api/organization/delete-guard";
+import { requireUsableGiftSplit } from "./api/global/gift-split-guard";
 import {
   apiTokens,
   i18nLocales,
@@ -314,6 +316,8 @@ async function bootstrapDonationPermissions(
     "plugin::admin-panel.bankTransactionFile.upload", // write path — attach a PDF to a payment
     "plugin::admin-panel.bankTransactionFile.download",
     "plugin::admin-panel.bankTransactionFile.remove", // write path — remove an attached PDF
+    "plugin::admin-panel.gift.calls",
+    "plugin::admin-panel.gift.called", // write path — a gift's call made, its number deleted
   ];
 
   // Defensive backstop for DonationAdmin. For an action whose *controller
@@ -647,6 +651,7 @@ export default {
   register({ strapi }: { strapi: Core.Strapi }) {
     requireImageDescriptions(strapi);
     guardOrganizationDeletes(strapi);
+    requireUsableGiftSplit(strapi);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
@@ -826,7 +831,7 @@ export default {
   async destroy({ strapi }: { strapi: Core.Strapi }) {
     const { httpServer } = strapi.server;
     if (httpServer.listening) httpServer.close();
-    await Promise.all([drainRequests(strapi), stopSending()]);
+    await Promise.all([drainRequests(strapi), stopSending(), stopGifts()]);
   },
 };
 

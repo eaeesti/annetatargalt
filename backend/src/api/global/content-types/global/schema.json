@@ -255,6 +255,34 @@
           "localized": true
         }
       }
+    },
+    "giftMinimumAmount": {
+      "type": "integer",
+      "min": 1,
+      "pluginOptions": {
+        "i18n": {
+          "localized": false
+        }
+      }
+    },
+    "giftChooseDays": {
+      "type": "integer",
+      "min": 1,
+      "pluginOptions": {
+        "i18n": {
+          "localized": false
+        }
+      }
+    },
+    "giftDefaultSplit": {
+      "type": "component",
+      "repeatable": true,
+      "component": "elements.organization-share",
+      "pluginOptions": {
+        "i18n": {
+          "localized": false
+        }
+      }
     }
   }
 }

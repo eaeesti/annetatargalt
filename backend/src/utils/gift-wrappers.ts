@@ -1,0 +1,75 @@
+/**
+ * The wrapping papers a gift's email can have, and the page where it's
+ * unwrapped. Plain colours and characters, which every email client shows,
+ * and the bow, a picture the site draws in the ribbon's colour. The site
+ * gets these from the backend, so both draw the same paper.
+ */
+export interface GiftWrapper {
+  id: string;
+  /** The paper's colour */
+  paper: string;
+  /**
+   * The paper's pattern: rows of characters, taken in turn and repeated
+   * across, all as long as each other so they keep in step. None for a
+   * plain paper.
+   */
+  pattern: string[];
+  /** Each character's colour */
+  inks: Record<string, string>;
+  ribbon: string;
+}
+
+export const GIFT_WRAPPERS: GiftWrapper[] = [
+  {
+    id: "red-dots",
+    paper: "#dc2626",
+    pattern: ["●     ", "   ●  "],
+    inks: { "●": "#ffffff" },
+    ribbon: "#14532d",
+  },
+  {
+    id: "firs",
+    paper: "#fdf6e3",
+    pattern: ["▲     ", "   ▲  "],
+    inks: { "▲": "#15803d" },
+    ribbon: "#b91c1c",
+  },
+  {
+    id: "frost",
+    paper: "#e0f2fe",
+    pattern: ["❄     ", "   ❄  "],
+    inks: { "❄": "#7dd3fc" },
+    ribbon: "#0369a1",
+  },
+  {
+    id: "green",
+    paper: "#065f46",
+    pattern: [],
+    inks: {},
+    ribbon: "#81ceb0",
+  },
+  {
+    id: "confetti",
+    paper: "#fff7ed",
+    pattern: ["●   ▲   ", "  ■   ◆ "],
+    inks: { "●": "#ec4899", "▲": "#0ea5e9", "■": "#f59e0b", "◆": "#22c55e" },
+    ribbon: "#ec4899",
+  },
+  {
+    id: "kraft",
+    paper: "#c8a27a",
+    pattern: ["♥     ", "   ♥  "],
+    inks: { "♥": "#9a3412" },
+    ribbon: "#7c2d12",
+  },
+];
+
+export const DEFAULT_WRAPPER = "red-dots";
+
+export function giftWrapper(id: string | null | undefined): GiftWrapper {
+  return (
+    GIFT_WRAPPERS.find((wrapper) => wrapper.id === id) ??
+    GIFT_WRAPPERS.find((wrapper) => wrapper.id === DEFAULT_WRAPPER) ??
+    GIFT_WRAPPERS[0]
+  );
+}

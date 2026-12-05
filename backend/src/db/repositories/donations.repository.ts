@@ -12,6 +12,7 @@ import {
   isNull,
   sql,
   inArray,
+  not,
 } from "drizzle-orm";
 import { db, type Database } from "../client";
 import {
@@ -20,6 +21,7 @@ import {
   type Donation,
   type NewDonation,
 } from "../schema";
+import { awaitingGiftChoice } from "./gifts.repository";
 import type {
   ReconcilableDonation,
   MatchSource,
@@ -520,6 +522,7 @@ export class DonationsRepository {
             isNull(donations.donationTransferId),
             eq(donations.donationTransferId, transferId),
           ),
+          not(awaitingGiftChoice(donations.id)),
         ),
       )
       .returning({ id: donations.id });
@@ -542,7 +545,11 @@ export class DonationsRepository {
     | { ok: true; previousTransferId: number | null }
     | {
         ok: false;
-        reason: "not-found" | "transfer-not-found" | "not-finalized";
+        reason:
+          | "not-found"
+          | "transfer-not-found"
+          | "not-finalized"
+          | "awaiting-gift-choice";
       }
   > {
     // One transaction, with the donation row itself locked (`for("update")`)
@@ -582,6 +589,20 @@ export class DonationsRepository {
           .for("key share");
         if (!target) {
           return { ok: false as const, reason: "transfer-not-found" as const };
+        }
+        // A gift's recipient may still choose where it goes, as in
+        // assignToTransfer.
+        const [awaiting] = await tx
+          .select({ id: donations.id })
+          .from(donations)
+          .where(
+            and(eq(donations.id, donationId), awaitingGiftChoice(donations.id)),
+          );
+        if (awaiting) {
+          return {
+            ok: false as const,
+            reason: "awaiting-gift-choice" as const,
+          };
         }
       }
 

@@ -24,6 +24,10 @@ export const PLAUSIBLE_EVENTS: {
   "recurring-donation:created": () => ["donation-recurring-created"],
   "donation:paid": () => ["donation-paid"],
 
+  "gift:submitted": () => [],
+  "gift:failed": () => [],
+  "gift:chosen": () => [],
+
   "foreign-donation:submitted": () => ["foreign-donation-clicked"],
   "foreign-donation:failed": () => ["foreign-donation-error"],
 
