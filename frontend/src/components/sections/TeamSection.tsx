@@ -29,8 +29,10 @@ export default function TeamSection({
               className="flex flex-col gap-8 sm:flex-row sm:gap-10"
             >
               {teamMember.image && (
+                // A 4:5 portrait however long the bio beside it: the row
+                // would otherwise stretch it to the text's height.
                 <Image
-                  className="aspect-4/5 w-52 flex-none rounded-2xl object-cover"
+                  className="aspect-4/5 w-52 flex-none self-start rounded-2xl object-cover"
                   data={teamMember.image}
                 />
               )}
