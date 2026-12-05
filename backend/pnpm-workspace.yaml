@@ -39,8 +39,13 @@ autoInstallPeers: false
 #   what can be fixed within 7; the rest are fixed only in tar 8, and only
 #   unpacking an archive reaches them, which only Strapi's command-line import
 #   and Cloud deploy do.
+# - ws 8: @strapi/data-transfer pins 8.21.2, for transfers over WebSocket;
+#   8.23.0 stops a peer making it answer pings without limit.
+# - glob 13: @strapi/core pins 13.0.6 (5.65.0 has 13.0.7, the fix).
 overrides:
+  glob@13: ^13.0.7
   tar@7: ^7.5.24
+  ws@8: ^8.23.0
   zod@4: ^4.6.6
 
 # Dependencies' install scripts run only when listed here as true; an unlisted
