@@ -56,7 +56,7 @@ export function createTransferService(strapi: Core.Strapi) {
           );
           if (!r.ok) {
             throw new Error(
-              `Donations ${r.conflicting.join(", ")} can't be added — not finalized, or already on another round`,
+              `Donations ${r.conflicting.join(", ")} can't be added — not finalized, already on another round, or a gift whose recipient is still choosing where it goes`,
             );
           }
         }
@@ -106,7 +106,7 @@ export function createTransferService(strapi: Core.Strapi) {
           );
           if (!r.ok) {
             throw new Error(
-              `Donations ${r.conflicting.join(", ")} can't be added — not finalized, or already on another round`,
+              `Donations ${r.conflicting.join(", ")} can't be added — not finalized, already on another round, or a gift whose recipient is still choosing where it goes`,
             );
           }
         }

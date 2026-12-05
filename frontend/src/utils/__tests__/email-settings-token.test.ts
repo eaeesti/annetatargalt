@@ -4,12 +4,16 @@ import {
   keepToken,
   type TokenPlace,
 } from "../email-settings-token";
+import { GIFT_TOKEN } from "../gift";
 
 /** A tab at the settings page, with what's in its address and its storage. */
-function tab(hash: string, kept: string | null = null, storageWorks = true) {
-  const items = new Map<string, string>(
-    kept ? [["emailSettingsToken", kept]] : [],
-  );
+function tab(
+  hash: string,
+  kept: string | null = null,
+  storageWorks = true,
+  key = "emailSettingsToken",
+) {
+  const items = new Map<string, string>(kept ? [[key, kept]] : []);
   const location = { hash, pathname: "/teavitused", search: "" };
   const addresses: string[] = [];
   const place: TokenPlace = {
@@ -74,5 +78,25 @@ describe("the email settings page's token", () => {
   it("is none without a link or one kept", () => {
     expect(currentToken(tab("").place)).toBeNull();
     expect(currentToken(tab("", null, false).place)).toBeNull();
+  });
+});
+
+describe("a gift's page's token", () => {
+  it("is taken out of the address, and kept for the tab, apart from the settings'", () => {
+    const { place, location, addresses } = tab("#gift=9.xyz");
+
+    expect(currentToken(place, GIFT_TOKEN)).toBe("9.xyz");
+    expect(currentToken(place)).toBeNull();
+    keepToken(place, GIFT_TOKEN);
+
+    expect(addresses).toEqual(["/teavitused"]);
+    expect(location.hash).toBe("");
+    expect(currentToken(place, GIFT_TOKEN)).toBe("9.xyz");
+    expect(currentToken(place)).toBeNull();
+  });
+
+  it("is found in the tab on the page in another language", () => {
+    const { place } = tab("", "9.xyz", true, "giftToken");
+    expect(currentToken(place, GIFT_TOKEN)).toBe("9.xyz");
   });
 });

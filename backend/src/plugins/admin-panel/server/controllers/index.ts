@@ -8,6 +8,7 @@ import statement from "./statement";
 import bankTransaction from "./bankTransaction";
 import bankTransactionFile from "./bankTransactionFile";
 import emailCampaign from "./emailCampaign";
+import gift from "./gift";
 
 export default {
   donation,
@@ -20,4 +21,5 @@ export default {
   bankTransaction,
   bankTransactionFile,
   emailCampaign,
+  gift,
 };

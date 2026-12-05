@@ -1,0 +1,157 @@
+{
+  "collectionName": "components_elements_gift_forms",
+  "info": {
+    "displayName": "GiftForm",
+    "description": "Makes a donation section the gift form, with these texts"
+  },
+  "options": {},
+  "attributes": {
+    "stepGiftText": {
+      "type": "string"
+    },
+    "stepDonationText": {
+      "type": "string"
+    },
+    "recipientNameText": {
+      "type": "string"
+    },
+    "senderNameText": {
+      "type": "string"
+    },
+    "deliveryText": {
+      "type": "string"
+    },
+    "emailDeliveryText": {
+      "type": "string"
+    },
+    "callDeliveryText": {
+      "type": "string"
+    },
+    "callDescription": {
+      "type": "text"
+    },
+    "recipientEmailText": {
+      "type": "string"
+    },
+    "recipientPhoneText": {
+      "type": "string"
+    },
+    "phoneErrorText": {
+      "type": "string"
+    },
+    "contactDeletionText": {
+      "type": "string"
+    },
+    "messageText": {
+      "type": "string"
+    },
+    "messageCountText": {
+      "type": "string"
+    },
+    "localeText": {
+      "type": "string"
+    },
+    "whenText": {
+      "type": "string"
+    },
+    "nowText": {
+      "type": "string"
+    },
+    "laterText": {
+      "type": "string"
+    },
+    "dateText": {
+      "type": "string"
+    },
+    "hourText": {
+      "type": "string"
+    },
+    "dateErrorText": {
+      "type": "string"
+    },
+    "wrapperText": {
+      "type": "string"
+    },
+    "chooserText": {
+      "type": "string"
+    },
+    "donorChoosesText": {
+      "type": "string"
+    },
+    "recipientChoosesText": {
+      "type": "string"
+    },
+    "recipientChoosesDescription": {
+      "type": "text"
+    },
+    "ownSplitDescription": {
+      "type": "text"
+    },
+    "changeSplitText": {
+      "type": "string"
+    },
+    "recommendedSplitText": {
+      "type": "string"
+    },
+    "chooseMyselfText": {
+      "type": "string"
+    },
+    "minimumAmountText": {
+      "type": "string"
+    },
+    "previewTitle": {
+      "type": "string"
+    },
+    "previewEmailText": {
+      "type": "string"
+    },
+    "previewPageText": {
+      "type": "string"
+    },
+    "showPreviewText": {
+      "type": "string"
+    },
+    "callPreviewText": {
+      "type": "text"
+    },
+    "callPreviewIntro": {
+      "type": "string"
+    },
+    "openButtonText": {
+      "type": "string"
+    },
+    "openHeading": {
+      "type": "string"
+    },
+    "openFromText": {
+      "type": "string"
+    },
+    "openAmountText": {
+      "type": "string"
+    },
+    "chooseTitle": {
+      "type": "string"
+    },
+    "chooseText": {
+      "type": "text"
+    },
+    "chooseButtonText": {
+      "type": "string"
+    },
+    "chosenTitle": {
+      "type": "string"
+    },
+    "settledTitle": {
+      "type": "string"
+    },
+    "invalidLinkText": {
+      "type": "string"
+    },
+    "goneText": {
+      "type": "string"
+    },
+    "ctaText": {
+      "type": "richtext"
+    }
+  }
+}

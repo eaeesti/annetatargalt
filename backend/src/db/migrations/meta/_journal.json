@@ -155,6 +155,27 @@
       "when": 1794657808957,
       "tag": "0021_email_locale",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796493247038,
+      "tag": "0022_gifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796518489828,
+      "tag": "0023_gift_retries",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796551672518,
+      "tag": "0024_gift_lifetime",
+      "breakpoints": true
     }
   ]
 }

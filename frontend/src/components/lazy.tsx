@@ -26,6 +26,10 @@ export const EmailPreferencesSection = dynamic(
   { loading: () => <LoadingSection /> },
 );
 export const FAQSection = dynamic(() => import("./sections/FaqSection"));
+// The gift form, and a gift's page, which shows a present waiting for the
+// token only the browser has from the link.
+export const GiftSection = dynamic(() => import("./sections/GiftSection"));
+export const GiftOpenPage = dynamic(() => import("./sections/GiftOpenPage"));
 export const ForeignDonationSection = dynamic(
   () => import("./sections/ForeignDonationSection"),
 );

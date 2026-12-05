@@ -15,6 +15,8 @@ export interface ApiDonation {
   bank?: string;
   companyName?: string;
   companyCode?: string;
+  /** The gift form's, for a donation given as a present */
+  gift?: Record<string, unknown>;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { idFromSignedToken, signedIdToken } from "./signed-id";
 
 /**
  * The token in the link every email to a donor has, to the page where they
@@ -11,16 +11,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 const PURPOSE = "email-preferences";
 
-function signature(donorId: number, secret: string): string {
-  // 22 characters of base64url are 132 bits, plenty for a link nobody can guess.
-  return createHmac("sha256", secret)
-    .update(`${PURPOSE}:${donorId}`)
-    .digest("base64url")
-    .slice(0, 22);
-}
-
 export function emailPreferencesToken(donorId: number, secret: string): string {
-  return `${donorId}.${signature(donorId, secret)}`;
+  return signedIdToken(PURPOSE, donorId, secret);
 }
 
 /** The donor a token is for, or null when it isn't one of ours. */
@@ -28,13 +20,5 @@ export function donorIdFromToken(
   token: unknown,
   secret: string,
 ): number | null {
-  if (typeof token !== "string") return null;
-  const match = /^(\d{1,9})\.([\w-]{22})$/.exec(token);
-  if (!match) return null;
-  const donorId = Number(match[1]);
-  const expected = Buffer.from(signature(donorId, secret));
-  const given = Buffer.from(match[2] ?? "");
-  return expected.length === given.length && timingSafeEqual(expected, given)
-    ? donorId
-    : null;
+  return idFromSignedToken(PURPOSE, token, secret);
 }

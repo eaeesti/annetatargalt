@@ -5,6 +5,7 @@
 import {
   CAUSES,
   DONATION_INFO,
+  GIFT_SPLIT,
   ORGS,
   PAGES,
   SPECIAL_PAGES,
@@ -59,6 +60,8 @@ function fill(strapi, uid, given, relate) {
 }
 
 function convert(strapi, attribute, value, relate) {
+  // Given as null: left out, as a donation section's gift texts are.
+  if (value === null) return null;
   if (attribute.type === "component") {
     return attribute.repeatable
       ? value.map((item) => fill(strapi, attribute.component, item, relate))
@@ -88,6 +91,12 @@ function globalData(locale) {
     tipOrganization: ORGS.tip.title,
     tipOrganizationInternalId: ORGS.tip.internalId,
     externalOrganizationInternalId: ORGS.tip.internalId,
+    giftMinimumAmount: 5,
+    giftChooseDays: 7,
+    giftDefaultSplit: GIFT_SPLIT.map(({ org, percent }) => ({
+      organizationInternalId: ORGS[org].internalId,
+      percent,
+    })),
     topBannerText: "",
     metadata: { title: TEXT.siteTitle, description: "A site for the tests." },
     navbar: {
@@ -143,6 +152,31 @@ function emailConfigData(locale) {
     dedicationSubject: TEXT.dedicationSubject + tag,
     dedicationText: "Someone gave in your name.",
     dedicationHtml: "<p>Someone gave in your name.</p>",
+    giftSubject: `${TEXT.giftSubject} <%= donorName %>${tag}`,
+    giftHeading: "<%= recipientName %>, a gift for you",
+    giftText: "<%= donorName %> gave <%= amount %> in your name.",
+    giftOpenText: "<%= donorName %> sent you a gift to open.",
+    giftOpenButton: "Open the gift",
+    giftSummaryTitle: "Where it goes:",
+    giftReminderSubject: TEXT.giftReminderSubject + tag,
+    giftReminderText: "Choose by <%= date %>.",
+    giftConfirmationSubject: TEXT.giftConfirmationSubject + tag,
+    giftConfirmationText:
+      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= delivery %> <%= choice %>\n<%= summary %>",
+    giftConfirmationHtml:
+      "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p><p><%= deliveryHtml %> <%= choiceHtml %></p>",
+    giftChosenSubject: `${TEXT.giftChosenSubject} <%= recipientName %>${tag}`,
+    giftChosenText: "<%= recipientName %> chose:\n<%= summary %>",
+    giftChosenHtml: "<p><%= recipientNameHtml %> chose.</p>",
+    giftDefaultedSubject: TEXT.giftDefaultedSubject + tag,
+    giftDefaultedText: "It went as we recommend:\n<%= summary %>",
+    giftDefaultedHtml: "<p>It went as we recommend.</p>",
+    giftDeliveryNowText: "<%= recipientName %> gets it now.",
+    giftDeliveryLaterText:
+      "<%= recipientName %> gets it on <%= date %> at <%= time %>.",
+    giftDeliveryCallText: "We call <%= recipientName %> on <%= date %>.",
+    giftChoiceText:
+      "<%= recipientName %> has <%= chooseDays %> days to choose.",
     footerText: "The E2E platform",
     preferencesLinkText: "Choose your emails",
   };

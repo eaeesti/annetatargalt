@@ -16,6 +16,9 @@
     },
     "text3": {
       "type": "richtext"
+    },
+    "recipientChoosesText": {
+      "type": "richtext"
     }
   }
 }

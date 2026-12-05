@@ -14,10 +14,37 @@ import {
   organizationHref,
   recurringDonationHref,
 } from "../../../../lib/entity-links";
-import { formatDateTime } from "../../../../lib/dates";
+import { formatDate, formatDateTime } from "../../../../lib/dates";
 import { BackLink } from "../../../../components/back-link";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+
+/** A donation given as a present: who it's for, and how far it's got. */
+type GiftDetail = {
+  delivery: string;
+  recipientName: string;
+  senderName: string;
+  recipientEmail: string | null;
+  recipientPhone: string | null;
+  message: string | null;
+  wrapper: string | null;
+  locale: string;
+  sendAt: string;
+  chooser: string;
+  sendingAt: string | null;
+  sentAt: string | null;
+  attempts: number;
+  retryAt: string | null;
+  failedAt: string | null;
+  error: string | null;
+  chooseBy: string | null;
+  remindedAt: string | null;
+  chosenAt: string | null;
+  chosenBy: string | null;
+  calledAt: string | null;
+  notifiedAt: string | null;
+  forgottenAt: string | null;
+};
 
 type DonationDetail = {
   id: number;
@@ -55,6 +82,7 @@ type DonationDetail = {
     id: number;
     datetime: string;
   } | null;
+  gift: GiftDetail | null;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -64,6 +92,43 @@ function donorName(donor: DonationDetail["donor"]): string | null {
   if (donor.firstName && donor.lastName)
     return `${donor.firstName} ${donor.lastName}`;
   return donor.email ?? null;
+}
+
+/** Where a gift's email or call has got to. */
+function deliveryStatus(gift: GiftDetail, finalized: boolean): string {
+  if (!finalized) return "Waiting for the payment";
+  if (gift.delivery === "call") {
+    return gift.calledAt
+      ? `Called ${formatDateTime(gift.calledAt)}`
+      : `To call on ${formatDate(gift.sendAt)}`;
+  }
+  if (gift.failedAt) return `Not sent: failed ${formatDateTime(gift.failedAt)}`;
+  if (gift.sentAt) return `Sent ${formatDateTime(gift.sentAt)}`;
+  if (gift.sendingAt) return "Being sent";
+  if (gift.retryAt) {
+    return `Tried ${gift.attempts}×, again ${formatDateTime(gift.retryAt)}`;
+  }
+  return `To send ${formatDateTime(gift.sendAt)}`;
+}
+
+/** Who chose where a gift goes, or who may still. */
+function choiceStatus(gift: GiftDetail): string {
+  if (gift.chooser !== "recipient") return "The donor chose";
+  if (gift.chosenBy === "recipient" && gift.chosenAt) {
+    return `The recipient chose, ${formatDateTime(gift.chosenAt)}`;
+  }
+  if (gift.chosenBy === "default" && gift.chosenAt) {
+    return gift.failedAt
+      ? "The default split: the email failed"
+      : `The default split: the recipient didn't choose by ${formatDateTime(gift.chosenAt)}`;
+  }
+  if (gift.chooseBy) {
+    const reminded = gift.remindedAt
+      ? `, reminded ${formatDateTime(gift.remindedAt)}`
+      : "";
+    return `The recipient can choose until ${formatDateTime(gift.chooseBy)}${reminded}`;
+  }
+  return "The recipient chooses, once it's sent";
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -271,6 +336,54 @@ export default async function DonationDetailPage({
           )}
           {donation.dedicationMessage && (
             <Field label="Message">{donation.dedicationMessage}</Field>
+          )}
+        </Section>
+      )}
+
+      {/* Gift (conditional) */}
+      {donation.gift && (
+        <Section title="Gift">
+          {donation.gift.forgottenAt ? (
+            <Field label="Personal data">
+              Names, message and contacts deleted{" "}
+              {formatDateTime(donation.gift.forgottenAt)}
+            </Field>
+          ) : (
+            <>
+              <Field label="Recipient">{donation.gift.recipientName}</Field>
+              <Field label="From">{donation.gift.senderName}</Field>
+            </>
+          )}
+          <Field label="By">
+            {donation.gift.delivery === "call" ? "Phone call" : "Email"}
+            {donation.gift.locale === "en" ? ", in English" : ", in Estonian"}
+          </Field>
+          {donation.gift.recipientEmail && (
+            <Field label="Email">{donation.gift.recipientEmail}</Field>
+          )}
+          {donation.gift.recipientPhone && (
+            <Field label="Phone">{donation.gift.recipientPhone}</Field>
+          )}
+          <Field label="Status">
+            {deliveryStatus(donation.gift, donation.finalized)}
+          </Field>
+          {donation.gift.notifiedAt && (
+            <Field label="Team told">
+              {formatDateTime(donation.gift.notifiedAt)}
+            </Field>
+          )}
+          {donation.gift.failedAt && donation.gift.error && (
+            <Field label="Why">
+              <span className="font-mono text-xs">{donation.gift.error}</span>
+            </Field>
+          )}
+          <Field label="Where it goes">{choiceStatus(donation.gift)}</Field>
+          {donation.gift.message && (
+            <Field label="Message">
+              <span className="whitespace-pre-line">
+                {donation.gift.message}
+              </span>
+            </Field>
           )}
         </Section>
       )}

@@ -62,13 +62,13 @@ describe("donation drafts", () => {
     });
   });
 
-  it("ticks the newsletter in a draft kept before there was a choice", () => {
+  it("leaves the newsletter unticked in a draft kept before there was a choice", () => {
     const draft = parseDonationDraft(
       withField("newsletter", undefined),
       "null/null",
       current(),
     );
-    expect(draft?.donation.newsletter).toBe(true);
+    expect(draft?.donation.newsletter).toBe(false);
   });
 
   it("doesn't keep agreeing to the terms", () => {

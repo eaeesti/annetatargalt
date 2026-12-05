@@ -8,6 +8,7 @@ import { TEXT } from "../../stack/content.ts";
 async function settingsLink(page: Page, email: string) {
   await page.goto("/anneta");
   await toPayment(page, { firstName: "Eha", lastName: "Eelistus", email });
+  await form(page).newsletter.check();
   await form(page).terms.check();
   await form(page).donate.click();
   await payAtBank(page);

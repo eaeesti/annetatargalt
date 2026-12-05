@@ -43,6 +43,31 @@ export default {
       handler: "donation.campaignStats",
       config: { auth: false, policies: [] },
     },
+    // A gift's: the form's options and preview, and its recipient's page
+    {
+      method: "GET",
+      path: "/gift/options",
+      handler: "donation.giftOptions",
+      config: { auth: false, policies: [] },
+    },
+    {
+      method: "POST",
+      path: "/gift/preview",
+      handler: "donation.giftPreview",
+      config: { auth: false, policies: [] },
+    },
+    {
+      method: "POST",
+      path: "/gift/open",
+      handler: "donation.giftOpen",
+      config: { auth: false, policies: [] },
+    },
+    {
+      method: "POST",
+      path: "/gift/choose",
+      handler: "donation.giftChoose",
+      config: { auth: false, policies: [] },
+    },
     // Admin routes — protected by users-permissions roles.
     // Configure which roles can access these in Strapi admin:
     //   Settings → Users & Permissions → Roles → [role] → Donation

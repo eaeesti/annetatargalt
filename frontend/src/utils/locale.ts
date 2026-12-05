@@ -10,6 +10,12 @@ export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((locale) => locale === value);
 }
 
+/** Each language by its name in itself, as language choices are shown. */
+export const LANGUAGES: { locale: Locale; name: string }[] = [
+  { locale: "et", name: "Eesti" },
+  { locale: "en", name: "English" },
+];
+
 /** The locale of something Strapi returned, falling back to the default. */
 export function localeOf(entry: { locale?: string | null } | null | undefined) {
   return isLocale(entry?.locale) ? entry.locale : DEFAULT_LOCALE;

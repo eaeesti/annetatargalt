@@ -16,7 +16,7 @@ import {
   keepToken,
   type TokenPlace,
 } from "@/utils/email-settings-token";
-import { isLocale, type Locale } from "@/utils/locale";
+import { LANGUAGES, isLocale, type Locale } from "@/utils/locale";
 import { escapeMarkdown, format } from "@/utils/string";
 import type {
   StrapiEmailPreferencesSection,
@@ -33,12 +33,6 @@ interface Preferences {
 }
 
 type Choice = "newsletter" | "transferEmails" | "yearlyEmails";
-
-/** Each language by its name in itself, as language choices are shown. */
-const LANGUAGES: { locale: Locale; name: string }[] = [
-  { locale: "et", name: "Eesti" },
-  { locale: "en", name: "English" },
-];
 
 interface EmailPreferencesSectionProps extends StrapiEmailPreferencesSection {
   global: StrapiGlobal;

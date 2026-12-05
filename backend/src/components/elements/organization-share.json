@@ -1,0 +1,19 @@
+{
+  "collectionName": "components_elements_organization_shares",
+  "info": {
+    "displayName": "OrganizationShare",
+    "description": "An organization's share of a split, in whole percents"
+  },
+  "options": {},
+  "attributes": {
+    "organizationInternalId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "percent": {
+      "type": "integer",
+      "min": 1,
+      "max": 100
+    }
+  }
+}

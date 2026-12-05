@@ -67,7 +67,8 @@
         "sections.foreign-donation-section",
         "sections.map-section",
         "sections.income-calculator-section",
-        "sections.email-preferences-section"
+        "sections.email-preferences-section",
+        "sections.gift-open-section"
       ],
       "pluginOptions": {
         "i18n": {

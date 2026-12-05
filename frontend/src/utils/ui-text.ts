@@ -19,6 +19,14 @@ const UI_TEXT = {
     skipToContent: "Liigu sisu juurde",
     splitBorder: "Jaotus <%= left %> ja <%= right %> vahel",
     opensInNewTab: "avaneb uuel vahelehel",
+    wrapperRedDots: "Valged täpid punasel",
+    wrapperFirs: "Kuused",
+    wrapperFrost: "Härmatis",
+    wrapperGreen: "Roheline",
+    wrapperConfetti: "Konfetid",
+    wrapperKraft: "Südamed pruunil paberil",
+    emailPreview: "E-kirja eelvaade",
+    giftSteps: "Kingituse sammud",
   },
   en: {
     openMenu: "Open main menu",
@@ -33,9 +41,28 @@ const UI_TEXT = {
     skipToContent: "Skip to content",
     splitBorder: "Split between <%= left %> and <%= right %>",
     opensInNewTab: "opens in a new tab",
+    wrapperRedDots: "White dots on red",
+    wrapperFirs: "Little firs",
+    wrapperFrost: "Frost",
+    wrapperGreen: "Green",
+    wrapperConfetti: "Confetti",
+    wrapperKraft: "Hearts on brown paper",
+    emailPreview: "Preview of the email",
+    giftSteps: "Steps of the gift",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
 export function uiText(locale: Locale) {
   return UI_TEXT[locale];
+}
+
+/** A wrapping paper's name, for its swatch: by its id ("red-dots" is
+ * wrapperRedDots), or the id itself. */
+export function wrapperName(locale: Locale, id: string): string {
+  const words = id
+    .split("-")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  const key = `wrapper${words.join("")}`;
+  const texts: Record<string, string> = UI_TEXT[locale];
+  return texts[key] ?? id;
 }

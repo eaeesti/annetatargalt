@@ -211,6 +211,71 @@ export const organizationRecurringDonations = pgTable(
   ],
 );
 
+// A one-off donation given as a present: who it's for, how and when they
+// hear of it, and who chooses where it goes. One per donation.
+export const gifts = pgTable(
+  "gifts",
+  {
+    id: serial("id").primaryKey(),
+    donationId: integer("donation_id")
+      .references(() => donations.id)
+      .notNull()
+      .unique(),
+    // 'email' | 'call': we email them, or the team calls them
+    delivery: varchar("delivery", { length: 8 }).notNull(),
+    recipientName: varchar("recipient_name", { length: 128 }).notNull(),
+    // Who it's from, as the donor wants the recipient to read it
+    senderName: varchar("sender_name", { length: 128 }).notNull(),
+    // How to reach them, each deleted as soon as it's no longer needed, so
+    // that a leak can't hand them to spammers: the address once they've
+    // been emailed and, if it's theirs to choose, have chosen or run out of
+    // time; the number once they've been called.
+    recipientEmail: varchar("recipient_email", { length: 256 }),
+    recipientPhone: varchar("recipient_phone", { length: 32 }),
+    // Where the recipient's replies go: the address the donor typed on the
+    // form, which a returning donor's address on file may not be. Kept as
+    // long as the recipient's own.
+    replyTo: varchar("reply_to", { length: 256 }),
+    message: text("message"),
+    // The wrapping paper the email has, by its name in utils/gift-wrappers
+    wrapper: varchar("wrapper", { length: 32 }),
+    // The language they get it in, chosen by the donor
+    locale: varchar("locale", { length: 8 }).default("et").notNull(),
+    // When the email goes out; for a call, the start of the day of it
+    sendAt: timestamp("send_at").notNull(),
+    // 'donor' | 'recipient': who chooses where the donation goes. Until the
+    // recipient does, it has the default split (see utils/gift).
+    chooser: varchar("chooser", { length: 16 }).notNull(),
+    // When a backend process took the email to send it. One taken by a
+    // process that stopped before it said how it went is taken again after
+    // a while: twice is better than never.
+    sendingAt: timestamp("sending_at"),
+    sentAt: timestamp("sent_at"),
+    // Times it didn't go out, when it's tried again (later after each), and
+    // why it didn't go out at all
+    attempts: integer("attempts").default(0).notNull(),
+    retryAt: timestamp("retry_at"),
+    failedAt: timestamp("failed_at"),
+    error: text("error"),
+    // Until when the recipient can choose, from when it's sent
+    chooseBy: timestamp("choose_by"),
+    remindedAt: timestamp("reminded_at"),
+    // When where it goes was settled, and by whom: 'recipient', or
+    // 'default' when they didn't choose in time or never got the email
+    chosenAt: timestamp("chosen_at"),
+    chosenBy: varchar("chosen_by", { length: 16 }),
+    calledAt: timestamp("called_at"),
+    // When the team was told a call's day had come
+    notifiedAt: timestamp("notified_at"),
+    // When what's personal in it was deleted, a while after it was done
+    // with: its names and message, and with them its page
+    forgottenAt: timestamp("forgotten_at"),
+    createdAt: timestamp("created_at").default(UTC_NOW).notNull(),
+    updatedAt: timestamp("updated_at").default(UTC_NOW).notNull(),
+  },
+  (t) => [index("gifts_send_at_idx").on(t.sendAt)],
+);
+
 // Relations for better query experience
 export const donorsRelations = relations(donors, ({ many }) => ({
   donations: many(donations),
@@ -235,6 +300,14 @@ export const donationsRelations = relations(donations, ({ one, many }) => ({
     references: [bankTransactions.archivingCode],
   }),
   organizationDonations: many(organizationDonations),
+  gift: one(gifts),
+}));
+
+export const giftsRelations = relations(gifts, ({ one }) => ({
+  donation: one(donations, {
+    fields: [gifts.donationId],
+    references: [donations.id],
+  }),
 }));
 
 export const recurringDonationsRelations = relations(
@@ -289,6 +362,9 @@ export type NewRecurringDonation = typeof recurringDonations.$inferInsert;
 
 export type DonationTransfer = typeof donationTransfers.$inferSelect;
 export type NewDonationTransfer = typeof donationTransfers.$inferInsert;
+
+export type Gift = typeof gifts.$inferSelect;
+export type NewGift = typeof gifts.$inferInsert;
 
 export type OrganizationDonation = typeof organizationDonations.$inferSelect;
 export type NewOrganizationDonation = typeof organizationDonations.$inferInsert;

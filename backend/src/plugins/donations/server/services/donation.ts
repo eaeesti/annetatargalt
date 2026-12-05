@@ -13,6 +13,7 @@ import { toLocale, type Locale } from "../../../../utils/locale";
 import { findEmailConfig, inLocale, sendEmail } from "../../../../emails";
 import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
+import type { GiftInput } from "../../../../utils/gift";
 import { publishedCampaignDates } from "../../../../strapi-internals";
 import {
   donorsRepository,
@@ -47,9 +48,12 @@ interface DonationInput {
   comment?: string | null;
   // The site language the form was in; anything else means Estonian.
   locale?: string;
-  // Whether the donor wants the newsletter; absent means they do.
+  // Whether the newsletter box was ticked; absent when the form didn't ask,
+  // which leaves a new donor on it.
   newsletter?: boolean;
   amounts: OrgAmount[];
+  // The gift form's: who it's for, and how they hear of it (see utils/gift)
+  gift?: unknown;
 }
 
 interface ForeignDonationInput {
@@ -210,17 +214,28 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       }
     }
 
+    return this.validateOrganizationAmounts(donation.amounts, donation.amount);
+  },
+
+  /**
+   * A split of `total` cents between organizations: each one active and on
+   * the site, each share whole cents, all of them adding up to the total.
+   */
+  async validateOrganizationAmounts(
+    amounts: OrgAmount[],
+    total: number,
+  ): Promise<ValidationResult> {
     // More than every organization there is, with the tip: a longer list
     // isn't from the form, and each entry costs work to check.
     if (
-      !Array.isArray(donation.amounts) ||
-      donation.amounts.length === 0 ||
-      donation.amounts.length > MAX_ORGANIZATION_AMOUNTS
+      !Array.isArray(amounts) ||
+      amounts.length === 0 ||
+      amounts.length > MAX_ORGANIZATION_AMOUNTS
     ) {
       return { valid: false, reason: "Invalid organization amounts" };
     }
 
-    for (const { organizationInternalId, amount } of donation.amounts) {
+    for (const { organizationInternalId, amount } of amounts) {
       if (!Number.isInteger(amount) || amount <= 0) {
         return {
           valid: false,
@@ -241,7 +256,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
     // All of them in one query, rather than one for each
     const internalIds = [
-      ...new Set(donation.amounts.map((a) => a.organizationInternalId)),
+      ...new Set(amounts.map((a) => a.organizationInternalId)),
     ];
     const organizations = await strapi
       .documents("api::organization.organization")
@@ -265,11 +280,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       }
     }
 
-    const amountSum = donation.amounts.reduce(
+    const amountSum = amounts.reduce(
       (acc, { amount }: OrgAmount) => acc + amount,
       0,
     );
-    if (amountSum !== donation.amount) {
+    if (amountSum !== total) {
       return {
         valid: false,
         reason: "Organization amounts do not add up to the total amount",
@@ -373,6 +388,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     customReturnUrl?: string,
     externalDonation?: boolean,
   ) {
+    // A gift's split, when the recipient chooses, is the default one until
+    // they do: the form's is left out.
+    const gift =
+      donation.gift === undefined || externalDonation
+        ? null
+        : await strapi
+            .plugin("donations")
+            .service("gift")
+            .prepare(donation, donation.amounts);
+    if (gift) donation = { ...donation, amounts: gift.amounts };
+
     const validation = await this.validateDonation(donation);
 
     if (!validation.valid) {
@@ -386,25 +412,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
     // The newsletter choice is for the address typed on the form, so it
     // counts only when that's the donor's own: a returning donor is found by
-    // their ID code, which someone else may know. Unticking it counts at
-    // once: it only ever stops emails, so it needs no payment. A "yes" waits
-    // for money, kept with the donation or the standing order. The donation
-    // goes ahead either way, so a failure is only logged.
+    // their ID code, which someone else may know. The box starts unticked,
+    // so leaving it so is no "no": an address we know keeps its setting,
+    // and only a new one starts without the newsletter (findOrCreateDonor).
+    // A "yes" waits for money, kept with the donation or the standing order.
     const input = {
       ...donation,
       newsletter: sameAddress(donor.email, donation.email)
         ? donation.newsletter
         : undefined,
     };
-    if (input.newsletter === false) {
-      try {
-        await donorService.applyNewsletterChoice(donor.id, false);
-      } catch (error) {
-        strapi.log.error(
-          `Donor ${donor.id}'s newsletter choice wasn't applied: ${String(error)}`,
-        );
-      }
-    }
 
     if (donation.type === "recurring") {
       try {
@@ -427,6 +444,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
         donor,
         customReturnUrl,
         externalDonation,
+        gift: gift?.gift,
       });
       return { redirectURL };
     } catch (error) {
@@ -484,11 +502,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     donor,
     customReturnUrl,
     externalDonation,
+    gift,
   }: {
     donation: DonationInput;
     donor: Donor;
     customReturnUrl?: string;
     externalDonation?: boolean;
+    gift?: GiftInput;
   }) {
     const donationEntry = await donationsRepository.create({
       donorId: donor.id,
@@ -496,9 +516,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       datetime: new Date(),
       companyName: donation.companyName,
       companyCode: donation.companyCode,
-      dedicationName: donation.dedicationName,
-      dedicationEmail: donation.dedicationEmail,
-      dedicationMessage: donation.dedicationMessage,
+      // A gift's recipient hears of it from the gift instead.
+      dedicationName: gift ? null : donation.dedicationName,
+      dedicationEmail: gift ? null : donation.dedicationEmail,
+      dedicationMessage: gift ? null : donation.dedicationMessage,
       comment: donation.comment,
       externalDonation: externalDonation || false,
       locale: toLocale(donation.locale),
@@ -516,6 +537,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     );
 
     await organizationDonationsRepository.createMany(organizationDonationsData);
+
+    if (gift) {
+      await strapi
+        .plugin("donations")
+        .service("gift")
+        .create(donationEntry.id, gift);
+    }
 
     const payload = await this.createMontonioPayload(donationEntry, {
       paymentMethod: donation.paymentMethod,

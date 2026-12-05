@@ -12,6 +12,10 @@ function ctrl() {
   return strapi.plugin("donations").controller("donation");
 }
 
+function giftCtrl() {
+  return strapi.plugin("donations").controller("gift");
+}
+
 export default {
   async donate(ctx: Context, next: Next) {
     return ctrl().donate(ctx, next);
@@ -62,5 +66,21 @@ export default {
 
   async campaignStats(ctx: Context, next: Next) {
     return ctrl().campaignStats(ctx, next);
+  },
+
+  async giftOptions(ctx: Context, next: Next) {
+    return giftCtrl().options(ctx, next);
+  },
+
+  async giftPreview(ctx: Context, next: Next) {
+    return giftCtrl().preview(ctx, next);
+  },
+
+  async giftOpen(ctx: Context, next: Next) {
+    return giftCtrl().open(ctx, next);
+  },
+
+  async giftChoose(ctx: Context, next: Next) {
+    return giftCtrl().choose(ctx, next);
   },
 };

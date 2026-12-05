@@ -1,0 +1,9 @@
+{
+  "collectionName": "components_sections_gift_open_sections",
+  "info": {
+    "displayName": "GiftOpenSection",
+    "description": "The page a gift's link opens: the gift, to unwrap. Its texts are the gift form's (a donation section's gift texts)"
+  },
+  "options": {},
+  "attributes": {}
+}

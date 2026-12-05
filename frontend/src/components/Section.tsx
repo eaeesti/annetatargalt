@@ -16,6 +16,8 @@ import SpecialHeaderSection from "./sections/SpecialHeaderSection";
 import TeamSection from "./sections/TeamSection";
 import TestimonialsSection from "./sections/TestimonialsSection";
 import TextSection from "./sections/TextSection";
+import GiftFormSection from "./sections/GiftFormSection";
+import GiftOpenSection from "./sections/GiftOpenSection";
 // the sections that run in the browser, loaded only on pages that show them
 import {
   CampaignSection,
@@ -73,11 +75,17 @@ export default function Section({
     case "sections.causes-section":
       return <CausesSection {...section} page={page} />;
     case "sections.donation-section":
+      // With gift texts, it's the gift form.
+      if (section.gift) {
+        return <GiftFormSection section={section} global={global} />;
+      }
       return (
         ordinaryPage && (
           <DonationSection {...section} global={global} page={ordinaryPage} />
         )
       );
+    case "sections.gift-open-section":
+      return <GiftOpenSection {...section} global={global} />;
     case "sections.thank-you-section":
       return <ThankYouSection {...section} global={global} />;
     case "sections.power-section":

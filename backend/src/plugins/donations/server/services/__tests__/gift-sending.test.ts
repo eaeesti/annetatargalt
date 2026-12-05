@@ -1,0 +1,467 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Core } from "@strapi/strapi";
+import type { Gift } from "../../../../../db/schema";
+
+const repo = vi.hoisted(() => ({
+  claimDue: vi.fn(),
+  markSent: vi.fn(),
+  putBack: vi.fn(),
+  markFailed: vi.fn(),
+  releaseStale: vi.fn(),
+  claimReminders: vi.fn(),
+  unclaimReminder: vi.fn(),
+  forgetAddress: vi.fn(),
+  settleExpired: vi.fn(),
+  forgetUnpaid: vi.fn(),
+  forgetDone: vi.fn(),
+  claimCallNotices: vi.fn(),
+  unclaimCallNotices: vi.fn(),
+  findByDonationId: vi.fn(),
+  findById: vi.fn(),
+}));
+const send = vi.hoisted(() => vi.fn());
+const emailConfig = vi.hoisted(() => {
+  const config: { value: Record<string, string> | null } = { value: {} };
+  return config;
+});
+
+/** Every mock of the repository and the mail server as new. */
+function resetMocks() {
+  vi.clearAllMocks();
+  for (const mock of Object.values(repo)) mock.mockReset();
+  send.mockReset();
+}
+
+vi.mock("../../../../../db/repositories", () => ({
+  giftsRepository: repo,
+  donorsRepository: { findById: vi.fn() },
+  donationsRepository: {
+    findByIdWithRelations: vi.fn(async (id: number) => ({
+      id,
+      amount: 3000,
+      finalized: true,
+      locale: "et",
+      donorId: null,
+      organizationDonations: [{ organizationInternalId: "fund", amount: 3000 }],
+    })),
+  },
+}));
+vi.mock("../../../../../strapi-internals", () => ({
+  emailService: () => ({ send }),
+}));
+vi.mock("../../../../../emails", async (original) => ({
+  ...(await original<typeof import("../../../../../emails")>()),
+  findEmailConfig: async () => emailConfig.value,
+  emailSender: () => "Team <team@example.com>",
+  emailTokenSecret: () => "a-secret-for-the-tests",
+  unsubscribeHeaders: () => ({}),
+}));
+
+import serviceFactory from "../gift";
+import { signedIdToken } from "../../../../../utils/signed-id";
+
+const GLOBAL = {
+  currency: "€",
+  giftMinimumAmount: 5,
+  giftChooseDays: 7,
+  giftDefaultSplit: [
+    { organizationInternalId: "fund", percent: 60 },
+    { organizationInternalId: "climate", percent: 30 },
+    { organizationInternalId: "us", percent: 10 },
+  ],
+};
+
+const service = serviceFactory({
+  // oxlint-disable-next-line typescript/consistent-type-assertions
+  strapi: {
+    documents: () => ({
+      findFirst: async () => GLOBAL,
+      findMany: async () => [],
+    }),
+    log: { error: vi.fn(), info: vi.fn() },
+  } as unknown as Core.Strapi,
+});
+
+// 10 December 2026, 12:00 in Tallinn
+const NOW = new Date("2026-12-10T10:00:00.000Z");
+
+const GIFT: Gift = {
+  id: 7,
+  donationId: 70,
+  delivery: "email",
+  recipientName: "Mari",
+  senderName: "Jaan",
+  recipientEmail: "mari@example.com",
+  recipientPhone: null,
+  replyTo: "jaan@example.com",
+  message: "Häid pühi!",
+  wrapper: "frost",
+  locale: "et",
+  sendAt: NOW,
+  chooser: "recipient",
+  sendingAt: NOW,
+  sentAt: null,
+  attempts: 0,
+  retryAt: null,
+  failedAt: null,
+  error: null,
+  chooseBy: null,
+  remindedAt: null,
+  chosenAt: null,
+  chosenBy: null,
+  calledAt: null,
+  notifiedAt: null,
+  forgottenAt: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
+/** A mail server's refusal, as nodemailer has it. */
+function smtpError(fields: Record<string, unknown>) {
+  return Object.assign(new Error(String(fields.response ?? "error")), fields);
+}
+
+/** One go of the scheduler, with `gift` the only one due. */
+async function sendOnly(gift: Gift, stopping = () => false) {
+  repo.claimDue.mockResolvedValueOnce(gift).mockResolvedValue(undefined);
+  await service.tick(NOW, stopping);
+}
+
+describe("sending a gift's email", () => {
+  beforeEach(() => {
+    resetMocks();
+    repo.claimReminders.mockResolvedValue([]);
+    repo.settleExpired.mockResolvedValue([]);
+    repo.claimCallNotices.mockResolvedValue([]);
+    emailConfig.value = {
+      contactFormSubmissionRecipients: "team@example.org",
+      giftSubject: "<%= donorName %> tegi sulle kingituse",
+      giftHeading: "<%= recipientName %>, sulle on kingitus!",
+      giftOpenText: "Ava see.",
+      giftOpenButton: "Ava kingitus",
+      giftReminderSubject: "Kingitus ootab",
+      giftReminderText: "Vali kuni <%= date %>.",
+    };
+  });
+
+  it("sends it, with replies to the donor's own address, and the recipient's time to choose", async () => {
+    await sendOnly(GIFT);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "mari@example.com",
+        replyTo: "jaan@example.com",
+        subject: "Jaan tegi sulle kingituse",
+      }),
+    );
+    expect(repo.markSent).toHaveBeenCalledWith(
+      7,
+      NOW,
+      new Date("2026-12-17T21:59:59.999Z"),
+    );
+  });
+
+  it("sends one the donor chose for without a time to choose", async () => {
+    await sendOnly({ ...GIFT, chooser: "donor" });
+    expect(repo.markSent).toHaveBeenCalledWith(7, NOW, null);
+  });
+
+  it("tries again later when the server surely didn't take it", async () => {
+    send.mockRejectedValueOnce(
+      smtpError({ responseCode: 421, response: "421 Try again later" }),
+    );
+    await sendOnly(GIFT);
+    expect(repo.putBack).toHaveBeenCalledWith(7, NOW, "421 Try again later");
+    expect(repo.markSent).not.toHaveBeenCalled();
+  });
+
+  it("fails one whose address is refused, keeping no address in the reason", async () => {
+    send.mockRejectedValueOnce(
+      smtpError({
+        command: "RCPT TO",
+        permanent: true,
+        responseCode: 550,
+        response: "550 <mari@example.com>: no such user",
+      }),
+    );
+    await sendOnly(GIFT);
+    expect(repo.markFailed).toHaveBeenCalledWith(
+      7,
+      NOW,
+      "550 <<address>>: no such user",
+    );
+    // The team is told, to tell the donor
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "team@example.org",
+        subject: "A gift's email couldn't be sent: donation #70",
+        text: expect.stringContaining("550 <<address>>: no such user"),
+      }),
+    );
+  });
+
+  it("tells the team when it's failed for good after its last try", async () => {
+    repo.putBack.mockResolvedValueOnce(true);
+    send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await sendOnly(GIFT);
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ to: "team@example.org" }),
+    );
+  });
+
+  it("doesn't tell the team of one that's tried again", async () => {
+    repo.putBack.mockResolvedValueOnce(false);
+    send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await sendOnly(GIFT);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes one that may have gone as sent", async () => {
+    send.mockRejectedValueOnce(new Error("Connection closed unexpectedly"));
+    await sendOnly(GIFT);
+    expect(repo.markSent).toHaveBeenCalledWith(
+      7,
+      NOW,
+      new Date("2026-12-17T21:59:59.999Z"),
+    );
+  });
+
+  it("puts it back when the email can't be made, as without texts", async () => {
+    emailConfig.value = null;
+    await sendOnly(GIFT);
+    expect(send).not.toHaveBeenCalled();
+    expect(repo.putBack).toHaveBeenCalledWith(7, NOW, "Email config not found");
+  });
+
+  it("fails one without an address, telling the team", async () => {
+    await sendOnly({ ...GIFT, recipientEmail: null });
+    expect(repo.markFailed).toHaveBeenCalledWith(7, NOW, "No address");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "team@example.org" }),
+    );
+  });
+
+  it("takes nothing more once the process is stopping", async () => {
+    await sendOnly(GIFT, () => true);
+    expect(repo.claimDue).not.toHaveBeenCalled();
+    expect(repo.claimReminders).not.toHaveBeenCalled();
+  });
+
+  it("puts back what a stopped process left first", async () => {
+    await sendOnly(GIFT);
+    expect(repo.releaseStale.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.claimDue.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+});
+
+describe("reminding a recipient", () => {
+  const reminded = { ...GIFT, sentAt: NOW, chooseBy: NOW };
+
+  beforeEach(() => {
+    resetMocks();
+    repo.claimDue.mockResolvedValue(undefined);
+    repo.settleExpired.mockResolvedValue([]);
+    repo.claimCallNotices.mockResolvedValue([]);
+    emailConfig.value = {
+      contactFormSubmissionRecipients: "team@example.org",
+      giftReminderSubject: "Kingitus ootab",
+      giftReminderText: "Vali kuni <%= date %>.",
+      giftOpenButton: "Ava kingitus",
+    };
+  });
+
+  it("reminds in the daytime, and forgets the address after", async () => {
+    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    await service.tick(NOW);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "Kingitus ootab",
+        replyTo: "jaan@example.com",
+      }),
+    );
+    expect(repo.forgetAddress).toHaveBeenCalledWith(7, NOW);
+  });
+
+  it("doesn't remind anyone in the night", async () => {
+    // 02:00 in Tallinn
+    await service.tick(new Date("2026-12-10T00:00:00.000Z"));
+    expect(repo.claimReminders).not.toHaveBeenCalled();
+  });
+
+  it("tries again a while later when the server surely didn't take it", async () => {
+    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await service.tick(NOW);
+    expect(repo.unclaimReminder).toHaveBeenCalledWith(
+      7,
+      new Date(NOW.getTime() + 15 * 60 * 1000),
+    );
+    expect(repo.forgetAddress).not.toHaveBeenCalled();
+  });
+
+  it("tries again a while later when the reminder can't be made", async () => {
+    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    emailConfig.value = null;
+    await service.tick(NOW);
+    expect(send).not.toHaveBeenCalled();
+    expect(repo.unclaimReminder).toHaveBeenCalledWith(
+      7,
+      new Date(NOW.getTime() + 15 * 60 * 1000),
+    );
+  });
+
+  it("puts back at once those not reached when the process is to stop", async () => {
+    let stop = false;
+    repo.claimReminders.mockResolvedValueOnce([
+      reminded,
+      { ...reminded, id: 8 },
+      { ...reminded, id: 9 },
+    ]);
+    send.mockImplementationOnce(async () => {
+      stop = true;
+    });
+    await service.tick(NOW, () => stop);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(repo.forgetAddress).toHaveBeenCalledWith(7, NOW);
+    expect(repo.unclaimReminder.mock.calls).toEqual([
+      [8, null],
+      [9, null],
+    ]);
+  });
+});
+
+describe("a gift made with a donation", () => {
+  const gift = {
+    delivery: "email",
+    recipientName: "Mari",
+    senderName: "Jaan",
+    recipientEmail: "mari@example.org",
+    wrapper: "frost",
+    locale: "et",
+    sendNow: true,
+    chooser: "recipient",
+  };
+
+  it("has replies go to the address the donor typed", async () => {
+    const prepared = await service.prepare(
+      { type: "onetime", amount: 3000, email: " jaan@example.org ", gift },
+      [],
+      NOW,
+    );
+    expect(prepared.gift.replyTo).toBe("jaan@example.org");
+  });
+
+  it("keeps no address for replies to a call", async () => {
+    const prepared = await service.prepare(
+      {
+        type: "onetime",
+        amount: 3000,
+        email: "jaan@example.org",
+        gift: {
+          ...gift,
+          delivery: "call",
+          recipientPhone: "+372 5123 4567",
+          sendNow: false,
+          sendDate: "2026-12-24",
+        },
+      },
+      [{ organizationInternalId: "fund", amount: 3000 }],
+      NOW,
+    );
+    expect(prepared.gift.replyTo).toBeNull();
+  });
+
+  it("goes the default way until its recipient chooses, unless the donor says", async () => {
+    const prepared = await service.prepare(
+      { type: "onetime", amount: 3000, email: "jaan@example.org", gift },
+      [],
+      NOW,
+    );
+    expect(prepared.amounts).toEqual([
+      { organizationInternalId: "fund", amount: 1800 },
+      { organizationInternalId: "climate", amount: 900 },
+      { organizationInternalId: "us", amount: 300 },
+    ]);
+    const own = [{ organizationInternalId: "climate", amount: 3000 }];
+    expect(
+      (
+        await service.prepare(
+          { type: "onetime", amount: 3000, email: "jaan@example.org", gift },
+          own,
+          NOW,
+        )
+      ).amounts,
+    ).toBe(own);
+  });
+
+  it("refuses a monthly one, and one under the smallest gift", async () => {
+    await expect(
+      service.prepare({ type: "recurring", amount: 3000, gift }, [], NOW),
+    ).rejects.toThrow("one-off");
+    await expect(
+      service.prepare({ type: "onetime", amount: 499, gift }, [], NOW),
+    ).rejects.toThrow("smallest");
+  });
+});
+
+describe("telling the team of calls", () => {
+  const call = { ...GIFT, delivery: "call", recipientEmail: null };
+
+  beforeEach(() => {
+    resetMocks();
+    repo.claimDue.mockResolvedValue(undefined);
+    repo.claimReminders.mockResolvedValue([]);
+    repo.settleExpired.mockResolvedValue([]);
+    repo.claimCallNotices.mockResolvedValue([]);
+    emailConfig.value = { contactFormSubmissionRecipients: "team@example.org" };
+  });
+
+  it("tells them in the morning of the day of calls, how many", async () => {
+    repo.claimCallNotices.mockResolvedValueOnce([call, { ...call, id: 8 }]);
+    await service.tick(NOW);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "team@example.org",
+        subject: "Calls to make today: 2",
+      }),
+    );
+    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
+  });
+
+  it("tells them on the next go when it couldn't", async () => {
+    repo.claimCallNotices.mockResolvedValueOnce([call]);
+    send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await service.tick(NOW);
+    expect(repo.unclaimCallNotices).toHaveBeenCalledWith([7]);
+  });
+
+  it("doesn't in the night", async () => {
+    await service.tick(new Date("2026-12-10T00:00:00.000Z"));
+    expect(repo.claimCallNotices).not.toHaveBeenCalled();
+  });
+
+  it("forgets what's done with on every go", async () => {
+    await service.tick(new Date("2026-12-10T00:00:00.000Z"));
+    expect(repo.forgetDone).toHaveBeenCalledWith(
+      new Date("2026-12-10T00:00:00.000Z"),
+      14 * 24 * 60 * 60 * 1000,
+    );
+  });
+});
+
+describe("a gift's page", () => {
+  const token = signedIdToken("gift", 7, "a-secret-for-the-tests");
+
+  beforeEach(() => resetMocks());
+
+  it("is gone once what's personal in it was deleted", async () => {
+    repo.findById.mockResolvedValueOnce({ ...GIFT, forgottenAt: NOW });
+    expect(await service.open(token, NOW)).toBe("gone");
+  });
+
+  it("is none for a token that isn't a gift's", async () => {
+    expect(await service.open("7.forged", NOW)).toBeNull();
+    expect(repo.findById).not.toHaveBeenCalled();
+  });
+});

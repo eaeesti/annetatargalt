@@ -27,10 +27,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import BankChooser from "../elements/forms/BankChooser";
 import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
-import { format } from "@/utils/string";
+import { format, withoutNote } from "@/utils/string";
 import { classes } from "@/utils/react";
 import { ArrowLeftIcon, PencilIcon } from "@heroicons/react/24/outline";
-import CauseChooser from "../elements/forms/CauseChooser";
+import CauseChooser, {
+  activeCauses,
+  causeChooserTexts,
+} from "../elements/forms/CauseChooser";
 import Proportions from "@/utils/proportions";
 import type { ProportionKey } from "@/utils/proportions";
 import Modal from "../Modal";
@@ -67,11 +70,6 @@ interface DonationSectionProps extends StrapiDonationSection {
   page: StrapiPage;
 }
 
-/** A label without the note in brackets at its end, as "(optional)". */
-function withoutNote(label: string | null) {
-  return label?.replace(/\s*\([^)]*\)\s*$/, "") ?? null;
-}
-
 /**
  * The donation form. A link can choose one-off giving (?type=onetime) and an
  * organization to give to (?org=). Pages are served from a cache, so the
@@ -83,6 +81,8 @@ function withoutNote(label: string | null) {
  *
  * The browser's form is also the one that keeps a draft (see
  * utils/donation-draft) and picks it up again.
+ *
+ * A section with gift texts is the gift form instead (GiftFormSection).
  */
 export default function DonationSection(props: DonationSectionProps) {
   return (
@@ -163,17 +163,8 @@ function DonationForm({
       value: amount,
       label: withCurrency(amount, props.global.currency, locale),
     }));
-  // In Strapi v5 without v4 compatibility, relations are returned as arrays directly
-  // Wrap it to maintain compatibility with components expecting { data: [...] }
   // An inactive organization takes no donations, so the form leaves it out.
-  const causes = {
-    data: (props.causes || []).map((cause) => ({
-      ...cause,
-      organizations: cause.organizations.filter(
-        (organization) => organization.active,
-      ),
-    })),
-  };
+  const causes = activeCauses(props);
 
   // Support for the platform is chosen like a cause, its share going to the
   // platform's own organization: what's split is the causes and it.
@@ -227,7 +218,8 @@ function DonationForm({
         ? Proportions.fromStrapiData(choices.data, linkOrg ?? undefined)
         : Proportions.fromStrapiDataNoneChosen(choices.data),
       paymentMethod: "paymentInitiation",
-      newsletter: true,
+      // Asked, not assumed
+      newsletter: false,
       acceptTerms: false,
     };
     const draft = keepsDraft
@@ -780,27 +772,7 @@ function DonationForm({
               }
               amount={donation.amount}
               money={money}
-              texts={{
-                legend: props.chooseOrganizationsText,
-                hint: props.causesHintText,
-                notChosen: props.notChosenText,
-                support: props.supportOptionText,
-                supportDescription: props.supportOptionDescription,
-                specifyCharities: props.specifyCharitiesText,
-                editCharities: props.editCharitiesText,
-                adjustSplit: props.adjustSplitText,
-                splitEvenly: props.splitEvenlyText,
-                resetSplit: props.resetSplitText,
-                splitHint: props.splitHintText,
-                title: props.charitiesTitle,
-                text: props.charitiesText,
-                chooseCharity: props.chooseCharityText,
-                confirm: props.charitiesConfirmText,
-                cancel: props.charitiesCancelText,
-                close: props.global.closeText,
-                learnMore: props.learnMoreText,
-                recommended: props.recommendedText,
-              }}
+              texts={causeChooserTexts(props, props.global)}
               locale={locale}
             />
             {/* Narrow screens: the total and Next end the form. Wide ones

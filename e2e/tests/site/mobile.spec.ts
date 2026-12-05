@@ -47,3 +47,20 @@ test("on a phone the details step has the donation in a bar, and Donate says the
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 });
+
+test("on a phone the gift's preview opens over the form, and Escape closes it", async ({
+  page,
+}) => {
+  await page.goto("/kingi");
+  const show = page.getByRole("button", { name: "Show preview text" });
+  const dialog = page.getByRole("dialog", { name: "Preview title" });
+  await clickToOpen(show, dialog);
+  await expect(
+    dialog.getByRole("heading", { name: "Preview title" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(show).toBeFocused();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+});

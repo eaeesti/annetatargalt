@@ -48,3 +48,11 @@ export function sanitize(string: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
+/**
+ * A text without the email addresses in it, as a mail server's answer that
+ * repeats the one it refused: kept, or logged, no longer than its address.
+ */
+export function withoutEmailAddresses(text: string): string {
+  return text.replace(/[^\s<>()[\]"',;:]+@[^\s<>()[\]"',;:]+/g, "<address>");
+}
