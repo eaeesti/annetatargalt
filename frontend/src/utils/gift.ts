@@ -3,9 +3,11 @@
  * get from the backend, and the dates and numbers the form checks. The
  * backend checks them again; its limits come from it (/api/gift/options).
  */
+import type { StrapiGlobal } from "@/types/generated/strapi";
 import type { Locale } from "./locale";
 import Proportions from "./proportions";
 import type { CauseData, ProportionKey } from "./proportions";
+import { scaleShares } from "./split";
 
 export type GiftDelivery = "email" | "call";
 export type GiftChooser = "donor" | "recipient";
@@ -57,6 +59,36 @@ export interface GiftView {
 
 /** A gift's token, as its page keeps it (see email-settings-token). */
 export const GIFT_TOKEN = { field: "gift", key: "giftToken" };
+
+/**
+ * Whether the site's settings have all the gift form needs, as the backend
+ * checks them (its giftSettings): the smallest gift, the days to choose,
+ * and a default split in whole percents adding up to 100. Without them the
+ * backend refuses every gift.
+ */
+export function giftsSetUp({
+  giftMinimumAmount,
+  giftChooseDays,
+  giftDefaultSplit,
+}: Pick<
+  StrapiGlobal,
+  "giftMinimumAmount" | "giftChooseDays" | "giftDefaultSplit"
+>): boolean {
+  const percents = giftDefaultSplit.flatMap(
+    ({ organizationInternalId, percent }) =>
+      organizationInternalId?.trim() && typeof percent === "number"
+        ? [percent]
+        : [],
+  );
+  return (
+    typeof giftMinimumAmount === "number" &&
+    giftMinimumAmount >= 1 &&
+    typeof giftChooseDays === "number" &&
+    giftChooseDays >= 1 &&
+    percents.every((percent) => Number.isInteger(percent) && percent > 0) &&
+    percents.reduce((sum, percent) => sum + percent, 0) === 100
+  );
+}
 
 const TIME_ZONE = "Europe/Tallinn";
 
@@ -130,8 +162,9 @@ export function giftDay(date: Date, locale: Locale): string {
 
 /**
  * An amount split by whole percents, in cents, as the backend splits a gift
- * until its recipient chooses: each share rounded down, and the cents left
- * handed out one each, the largest remainders first.
+ * until its recipient chooses: each share rounded down, the cents left
+ * handed out one each, the largest remainders first, and a share that comes
+ * to nothing left out.
  */
 export function splitByPercent(
   totalCents: number,
@@ -147,10 +180,12 @@ export function splitByPercent(
   for (let i = 0; left > 0 && byRemainder.length > 0; i++, left--) {
     byRemainder[i % byRemainder.length].amount++;
   }
-  return shares.map(({ organizationInternalId, amount }) => ({
-    organizationInternalId,
-    amount,
-  }));
+  return shares
+    .filter(({ amount }) => amount > 0)
+    .map(({ organizationInternalId, amount }) => ({
+      organizationInternalId,
+      amount,
+    }));
 }
 
 /**
@@ -176,16 +211,14 @@ export function proportionsOfSplit(
     keys.push(cause.id);
     shares.push(total);
     // Its organizations' shares of it, in whole percents adding up to 100
+    const percents = scaleShares(
+      inCause.map(({ percent }) => percent),
+      100,
+    );
     const within = new Map(
-      splitByPercent(
-        100,
-        inCause.map(({ organizationInternalId, percent }) => ({
-          organizationInternalId,
-          percent: (percent * 100) / total,
-        })),
-      ).map(({ organizationInternalId, amount }) => [
+      inCause.map(({ organizationInternalId }, i) => [
         organizationInternalId,
-        amount,
+        percents[i],
       ]),
     );
     proportions = proportions.withSubProportions(

@@ -1,5 +1,6 @@
 import type { Core } from "@strapi/strapi";
 import { errors } from "@strapi/utils";
+import { DEFAULT_LOCALE } from "../../utils/locale";
 import { isRecord } from "../../utils/narrow";
 import { strapiTable } from "../../strapi-internals";
 
@@ -65,38 +66,88 @@ async function splitOrganizations(strapi: Core.Strapi): Promise<Set<string>> {
   );
 }
 
+/** An organization's row in one language, its draft or published. */
+interface OrganizationRow {
+  internalId: string | null;
+  active: boolean | null;
+  publishedAt: unknown;
+}
+
 /**
- * Refuses taking an organization in the gifts' default split off the site,
- * by unpublishing, deactivating or deleting it, which would have every gift
- * whose recipient chooses refused: it comes out of the split first, in the
- * site's settings.
+ * Whether an action on an organization takes the one with `internalId` off
+ * what the gifts can use, its published row in the default language:
+ * deleting or unpublishing that, or saving or publishing it inactive or
+ * with another internalId. Neither of those is translated, so a change in
+ * any language is one in all; a translation itself can go.
+ */
+export function takesOffSplit(
+  action: string,
+  params: unknown,
+  rows: OrganizationRow[],
+  internalId: string,
+): boolean {
+  if (!isRecord(params)) return false;
+  const { data, locale } = params;
+  switch (action) {
+    case "delete":
+    case "unpublish":
+      // No locale is the default one
+      return (
+        !locale ||
+        locale === "*" ||
+        locale === DEFAULT_LOCALE ||
+        (Array.isArray(locale) && locale.includes(DEFAULT_LOCALE))
+      );
+    case "update":
+      return (
+        isRecord(data) &&
+        (data.active === false ||
+          (typeof data.internalId === "string" &&
+            data.internalId !== internalId))
+      );
+    case "publish":
+      // What's published is the draft, which may have been saved so before
+      // the organization was in the split
+      return rows.some(
+        (row) =>
+          !row.publishedAt &&
+          (row.active === false || row.internalId !== internalId),
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * Refuses taking an organization in the gifts' default split off the site
+ * (see takesOffSplit), which would have every gift whose recipient chooses
+ * refused: it comes out of the split first, in the site's settings.
  */
 export function requireSplitOrganizationsKept(strapi: Core.Strapi): void {
   strapi.documents.use(async (context, next) => {
-    const data: unknown =
-      "data" in context.params ? context.params.data : undefined;
-    const leaving =
-      context.action === "delete" ||
-      context.action === "unpublish" ||
-      (context.action === "update" && isRecord(data) && data.active === false);
+    const { action, params } = context;
     if (
       context.uid === ORGANIZATION &&
-      leaving &&
-      "documentId" in context.params &&
-      typeof context.params.documentId === "string"
+      ["delete", "unpublish", "update", "publish"].includes(action) &&
+      "documentId" in params &&
+      typeof params.documentId === "string"
     ) {
-      // internalId isn't translated, so every row of the document has it.
-      const rows = await strapiTable<{ internalId: string | null }>(
+      const rows = await strapiTable<OrganizationRow>(
         strapi,
         ORGANIZATION,
       ).findMany({
-        where: { documentId: context.params.documentId },
-        select: ["internalId"],
+        where: { documentId: params.documentId },
+        select: ["internalId", "active", "publishedAt"],
       });
       const inSplit = await splitOrganizations(strapi);
       const kept = [
         ...new Set(rows.map(({ internalId }) => internalId)),
-      ].filter((id): id is string => typeof id === "string" && inSplit.has(id));
+      ].filter(
+        (id): id is string =>
+          typeof id === "string" &&
+          inSplit.has(id) &&
+          takesOffSplit(action, params, rows, id),
+      );
       if (kept.length > 0) {
         throw new errors.ValidationError(
           `${kept.join(", ")} is in the gifts' default split, in the site's settings: take it out of the split there first.`,

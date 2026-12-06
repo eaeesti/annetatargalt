@@ -116,6 +116,19 @@ export function emailSender(
 }
 
 /**
+ * The team's addresses, which the contact form's messages and the gifts'
+ * notices go to: one a line in the email config, blank lines left out.
+ */
+export function teamAddresses(emailConfig: {
+  contactFormSubmissionRecipients?: string | null;
+}): string[] {
+  return (emailConfig.contactFormSubmissionRecipients ?? "")
+    .split(/\r\n|\r|\n/)
+    .map((address) => address.trim())
+    .filter(Boolean);
+}
+
+/**
  * What every email has around its text: the logo, who sends it and, for a
  * donor, the link to `preferencesUrl`, the page where they choose which
  * emails to get.

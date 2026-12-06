@@ -15,6 +15,7 @@ import {
   inLocale,
   sendEmail,
   sendFailure,
+  teamAddresses,
   unsubscribeHeaders,
 } from "../../../../emails";
 import { emailService } from "../../../../strapi-internals";
@@ -387,10 +388,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       strapi.log.error(`The team wasn't told "${subject}": ${describe(error)}`);
       return "failed";
     }
-    const recipients = (emailConfig?.contactFormSubmissionRecipients ?? "")
-      .split(/\r\n|\r|\n/)
-      .map((address) => address.trim())
-      .filter(Boolean);
+    const recipients = emailConfig ? teamAddresses(emailConfig) : [];
     if (!emailConfig || recipients.length === 0) {
       strapi.log.warn(`Nobody to tell: ${subject}`);
       return "nobody";
@@ -424,7 +422,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       [
         `The email of the gift given with donation #${gift.donationId} couldn't be sent, and won't be: ${reason}`,
         gift.chooser === "recipient"
-          ? "Its recipient can't choose where it goes, so it goes the default way. Its donor doesn't know: you may want to tell them."
+          ? "Its recipient can't choose where it goes, so it keeps the split it was given with. Its donor doesn't know: you may want to tell them."
           : "Its donor doesn't know: you may want to tell them.",
         "The gift is on the donation's page in the admin panel.",
       ],
@@ -514,7 +512,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   /**
    * Remind a recipient whose time to choose runs out soon, taken to remind
-   * (claimReminders): their last email from us, so their address is
+   * (claimReminder): their last email from us, so their address is
    * forgotten after it. One that couldn't be made, or the mail server
    * didn't take, is tried again a while later, while there's time.
    */
@@ -576,7 +574,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       recipientName: gift.recipientName,
       date: dayOf(gift.sendAt, locale),
       time: timeOf(gift.sendAt),
-      chooseDays: String((await settings())?.chooseDays ?? ""),
+      // As giftMessage gives them: the settings aren't translated
+      chooseDays: String(
+        (global && giftSettings(global)?.chooseDays) ?? FALLBACK_CHOOSE_DAYS,
+      ),
     };
     // Sent with the receipt, or before it: its time had come by the payment.
     const sentNow = gift.sendAt.getTime() <= Date.now();
@@ -806,15 +807,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * What's due, every minute: emails whose time has come, reminders to
      * choose in the daytime, and the default split for those whose time ran
      * out. `stopping` says when the process is shutting down: it stops
-     * between emails.
+     * between emails. Each is taken one at a time, so a process that stops
+     * has at most the one it's sending taken (see releaseStale).
      */
     async tick(now = new Date(), stopping: () => boolean = () => false) {
       await giftsRepository.releaseStale(now);
+      // Each taken at the time it's taken: one taken late in a long go
+      // doesn't look stale to another process, nor wait less to be tried
+      // again.
+      const takenAt = (taken: number) => (taken === 0 ? now : new Date());
+
       for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
-        // Each taken at the time it's taken: one taken late in a long go
-        // doesn't look stale to another process, nor wait less to be tried
-        // again.
-        const at = sent === 0 ? now : new Date();
+        const at = takenAt(sent);
         const gift = await giftsRepository.claimDue(at);
         if (!gift) break;
         await each([gift], "sending", (claimed) => sendClaimed(claimed, at));
@@ -823,54 +827,39 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
       const hour = estonianHour(now);
       if (hour >= REMIND_FROM_HOUR && hour < REMIND_UNTIL_HOUR) {
-        const reminders = await giftsRepository.claimReminders(
-          now,
-          REMIND_BEFORE_MS,
-        );
-        for (const [i, gift] of reminders.entries()) {
-          // Those not reached when the process is to stop go back at once
-          if (stopping()) {
-            for (const left of reminders.slice(i)) {
-              await giftsRepository.unclaimReminder(left.id, null);
-            }
-            return;
-          }
-          await each([gift], "the reminder", (claimed) => remind(claimed, now));
+        for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
+          const at = takenAt(sent);
+          const gift = await giftsRepository.claimReminder(
+            at,
+            REMIND_BEFORE_MS,
+          );
+          if (!gift) break;
+          await each([gift], "the reminder", (claimed) => remind(claimed, at));
         }
+        if (stopping()) return;
 
         // The team is told in the morning of the day calls are to be made
-        const calls = await giftsRepository.claimCallNotices(now);
-        if (calls.length > 0) {
-          const told = await tellTeam(`Calls to make today: ${calls.length}`, [
-            calls.length === 1
+        await giftsRepository.tellOfCalls(now, async (count) => {
+          const told = await tellTeam(`Calls to make today: ${count}`, [
+            count === 1
               ? "A gift's call is to be made today."
-              : `${calls.length} gifts' calls are to be made today.`,
+              : `${count} gifts' calls are to be made today.`,
             "Who to call, and what to say, are on the Calls page of the admin panel.",
           ]);
-          if (told === "failed") {
-            await giftsRepository.unclaimCallNotices(calls.map(({ id }) => id));
-          }
-        }
+          return told !== "failed";
+        });
 
         // A recipient whose time ran out at midnight: settled now, with
-        // its donor told, not in the night. One whose donor the mail server
-        // didn't take is settled, and told, again later.
-        const expired = await giftsRepository.settleExpired(now);
-        for (const gift of expired) {
-          try {
-            await emailDonor(gift, "Defaulted");
-          } catch (error) {
-            strapi.log.error(
-              `Gift ${gift.id}'s email to its donor wasn't sent: ${describe(error)}`,
-            );
-            if (mayGoLater(error)) {
-              await giftsRepository.unsettle(
-                gift.id,
-                new Date(now.getTime() + REMIND_RETRY_MS),
-              );
-            }
-          }
+        // its donor told, not in the night. An email that doesn't go isn't
+        // tried again: the gift is settled all the same.
+        for (let told = 0; told < MAX_SENDS_PER_GO && !stopping(); told++) {
+          const gift = await giftsRepository.settleExpired(takenAt(told));
+          if (!gift) break;
+          await each([gift], "telling its donor", (settled) =>
+            emailDonor(settled, "Defaulted"),
+          );
         }
+        if (stopping()) return;
       }
 
       await giftsRepository.forgetUnpaid(now, UNPAID_KEPT_MS);

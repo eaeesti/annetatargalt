@@ -115,6 +115,26 @@ describe("saving the site's settings", () => {
   });
 });
 
+const PUBLISHED = "2026-12-01T10:00:00.000Z";
+
+/** Each document's rows: its published one in Estonian, and its draft. */
+const ROWS: Record<string, Record<string, unknown>[]> = {
+  "doc-fund": [
+    { internalId: "fund", active: true, publishedAt: PUBLISHED },
+    { internalId: "fund", active: true, publishedAt: null },
+  ],
+  "doc-other": [{ internalId: "other", active: true, publishedAt: null }],
+  // Saved so before "fund" was in the split, and not published yet
+  "doc-fund-off": [
+    { internalId: "fund", active: true, publishedAt: PUBLISHED },
+    { internalId: "fund", active: false, publishedAt: null },
+  ],
+  "doc-fund-renamed": [
+    { internalId: "fund", active: true, publishedAt: PUBLISHED },
+    { internalId: "fund-2", active: true, publishedAt: null },
+  ],
+};
+
 /** The organization guard, with "fund" in the default split, the one saved. */
 function organizationGuard() {
   let middleware: Middleware | undefined;
@@ -137,9 +157,8 @@ function organizationGuard() {
       ),
       db: {
         query: () => ({
-          findMany: async ({ where }: { where: { documentId: string } }) => [
-            { internalId: where.documentId === "doc-fund" ? "fund" : "other" },
-          ],
+          findMany: async ({ where }: { where: { documentId: string } }) =>
+            ROWS[where.documentId] ?? [],
         }),
       },
     } as unknown as Core.Strapi,
@@ -147,12 +166,20 @@ function organizationGuard() {
   if (!middleware) throw new Error("No middleware");
   const run = middleware;
   const next = vi.fn(async () => "done");
-  const act = (action: string, documentId: string, data?: unknown) =>
+  const act = (
+    action: string,
+    documentId: string,
+    { data, locale }: { data?: unknown; locale?: unknown } = {},
+  ) =>
     run(
       {
         uid: "api::organization.organization",
         action,
-        params: { documentId, ...(data === undefined ? {} : { data }) },
+        params: {
+          documentId,
+          ...(data === undefined ? {} : { data }),
+          ...(locale === undefined ? {} : { locale }),
+        },
       },
       next,
     );
@@ -166,18 +193,56 @@ describe("taking an organization off the site", () => {
       "fund is in the gifts' default split",
     );
     await expect(act("delete", "doc-fund")).rejects.toThrow("default split");
-    await expect(act("update", "doc-fund", { active: false })).rejects.toThrow(
+    await expect(act("delete", "doc-fund", { locale: "*" })).rejects.toThrow(
       "default split",
     );
+    await expect(
+      act("unpublish", "doc-fund", { locale: "et" }),
+    ).rejects.toThrow("default split");
+    await expect(
+      act("update", "doc-fund", { data: { active: false } }),
+    ).rejects.toThrow("default split");
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("goes ahead for one that isn't, or for other changes", async () => {
+  it("is refused for giving it another internalId, in any language", async () => {
+    const { act, next } = organizationGuard();
+    await expect(
+      act("update", "doc-fund", {
+        data: { internalId: "fund-2" },
+        locale: "en",
+      }),
+    ).rejects.toThrow("default split");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("is refused for publishing a draft saved inactive or renamed before", async () => {
+    const { act, next } = organizationGuard();
+    await expect(act("publish", "doc-fund-off")).rejects.toThrow(
+      "default split",
+    );
+    await expect(
+      act("publish", "doc-fund-renamed", { locale: "en" }),
+    ).rejects.toThrow("default split");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("goes ahead for one that isn't, a translation, or other changes", async () => {
     const { act, next } = organizationGuard();
     await expect(act("unpublish", "doc-other")).resolves.toBe("done");
+    // The gifts check only the default language
+    await expect(act("unpublish", "doc-fund", { locale: "en" })).resolves.toBe(
+      "done",
+    );
+    await expect(act("delete", "doc-fund", { locale: "en" })).resolves.toBe(
+      "done",
+    );
     await expect(
-      act("update", "doc-fund", { title: "A new name" }),
+      act("update", "doc-fund", {
+        data: { title: "A new name", internalId: "fund", active: true },
+      }),
     ).resolves.toBe("done");
-    expect(next).toHaveBeenCalledTimes(2);
+    await expect(act("publish", "doc-fund")).resolves.toBe("done");
+    expect(next).toHaveBeenCalledTimes(5);
   });
 });

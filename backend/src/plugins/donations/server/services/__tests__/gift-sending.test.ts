@@ -8,15 +8,13 @@ const repo = vi.hoisted(() => ({
   putBack: vi.fn(),
   markFailed: vi.fn(),
   releaseStale: vi.fn(),
-  claimReminders: vi.fn(),
+  claimReminder: vi.fn(),
   unclaimReminder: vi.fn(),
   forgetAddress: vi.fn(),
   settleExpired: vi.fn(),
   forgetUnpaid: vi.fn(),
   forgetDone: vi.fn(),
-  claimCallNotices: vi.fn(),
-  unclaimCallNotices: vi.fn(),
-  unsettle: vi.fn(),
+  tellOfCalls: vi.fn(),
   findByDonationId: vi.fn(),
   findById: vi.fn(),
 }));
@@ -143,9 +141,6 @@ async function sendOnly(gift: Gift, stopping = () => false) {
 describe("sending a gift's email", () => {
   beforeEach(() => {
     resetMocks();
-    repo.claimReminders.mockResolvedValue([]);
-    repo.settleExpired.mockResolvedValue([]);
-    repo.claimCallNotices.mockResolvedValue([]);
     emailConfig.value = {
       contactFormSubmissionRecipients: "team@example.org",
       giftSubject: "<%= donorName %> tegi sulle kingituse",
@@ -210,6 +205,12 @@ describe("sending a gift's email", () => {
         text: expect.stringContaining("550 <<address>>: no such user"),
       }),
     );
+    // Which may be the donor's own fallback, not the default
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining("keeps the split it was given with"),
+      }),
+    );
   });
 
   it("tells the team when it's failed for good after its last try", async () => {
@@ -257,7 +258,18 @@ describe("sending a gift's email", () => {
   it("takes nothing more once the process is stopping", async () => {
     await sendOnly(GIFT, () => true);
     expect(repo.claimDue).not.toHaveBeenCalled();
-    expect(repo.claimReminders).not.toHaveBeenCalled();
+    expect(repo.claimReminder).not.toHaveBeenCalled();
+    expect(repo.settleExpired).not.toHaveBeenCalled();
+  });
+
+  it("takes each at the time it's taken", async () => {
+    repo.claimDue
+      .mockResolvedValueOnce(GIFT)
+      .mockResolvedValueOnce({ ...GIFT, id: 8 })
+      .mockResolvedValue(undefined);
+    await service.tick(NOW);
+    expect(repo.claimDue.mock.calls[0]?.[0]).toBe(NOW);
+    expect(repo.claimDue.mock.calls[1]?.[0]).not.toBe(NOW);
   });
 
   it("puts back what a stopped process left first", async () => {
@@ -273,9 +285,6 @@ describe("reminding a recipient", () => {
 
   beforeEach(() => {
     resetMocks();
-    repo.claimDue.mockResolvedValue(undefined);
-    repo.settleExpired.mockResolvedValue([]);
-    repo.claimCallNotices.mockResolvedValue([]);
     repo.findById.mockResolvedValue(reminded);
     emailConfig.value = {
       contactFormSubmissionRecipients: "team@example.org",
@@ -286,7 +295,7 @@ describe("reminding a recipient", () => {
   });
 
   it("reminds in the daytime, and forgets the address after", async () => {
-    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    repo.claimReminder.mockResolvedValueOnce(reminded);
     await service.tick(NOW);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -298,7 +307,7 @@ describe("reminding a recipient", () => {
   });
 
   it("doesn't remind one who chose since it was taken", async () => {
-    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    repo.claimReminder.mockResolvedValueOnce(reminded);
     repo.findById.mockResolvedValueOnce({ ...reminded, chosenAt: NOW });
     await service.tick(NOW);
     expect(send).not.toHaveBeenCalled();
@@ -308,11 +317,11 @@ describe("reminding a recipient", () => {
   it("doesn't remind anyone in the night", async () => {
     // 02:00 in Tallinn
     await service.tick(new Date("2026-12-10T00:00:00.000Z"));
-    expect(repo.claimReminders).not.toHaveBeenCalled();
+    expect(repo.claimReminder).not.toHaveBeenCalled();
   });
 
   it("tries again a while later when the server surely didn't take it", async () => {
-    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    repo.claimReminder.mockResolvedValueOnce(reminded);
     send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
     await service.tick(NOW);
     expect(repo.unclaimReminder).toHaveBeenCalledWith(
@@ -323,7 +332,7 @@ describe("reminding a recipient", () => {
   });
 
   it("tries again a while later when the reminder can't be made", async () => {
-    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    repo.claimReminder.mockResolvedValueOnce(reminded);
     emailConfig.value = null;
     await service.tick(NOW);
     expect(send).not.toHaveBeenCalled();
@@ -333,23 +342,18 @@ describe("reminding a recipient", () => {
     );
   });
 
-  it("puts back at once those not reached when the process is to stop", async () => {
+  it("takes one at a time, and no more once the process is to stop", async () => {
     let stop = false;
-    repo.claimReminders.mockResolvedValueOnce([
-      reminded,
-      { ...reminded, id: 8 },
-      { ...reminded, id: 9 },
-    ]);
+    repo.claimReminder
+      .mockResolvedValueOnce(reminded)
+      .mockResolvedValueOnce({ ...reminded, id: 8 });
     send.mockImplementationOnce(async () => {
       stop = true;
     });
     await service.tick(NOW, () => stop);
     expect(send).toHaveBeenCalledTimes(1);
     expect(repo.forgetAddress).toHaveBeenCalledWith(7, NOW);
-    expect(repo.unclaimReminder.mock.calls).toEqual([
-      [8, null],
-      [9, null],
-    ]);
+    expect(repo.claimReminder).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -428,59 +432,60 @@ describe("a gift made with a donation", () => {
 });
 
 describe("telling the team of calls", () => {
-  const call = { ...GIFT, delivery: "call", recipientEmail: null };
+  /**
+   * One go with `count` calls due: whether it said the team was told, as
+   * the repository marks them told then.
+   */
+  async function tellOf(count: number) {
+    let told: boolean | undefined;
+    repo.tellOfCalls.mockImplementationOnce(
+      async (_now: Date, tell: (count: number) => Promise<boolean>) => {
+        told = await tell(count);
+      },
+    );
+    await service.tick(NOW);
+    return told;
+  }
 
   beforeEach(() => {
     resetMocks();
-    repo.claimDue.mockResolvedValue(undefined);
-    repo.claimReminders.mockResolvedValue([]);
-    repo.settleExpired.mockResolvedValue([]);
-    repo.claimCallNotices.mockResolvedValue([]);
     emailConfig.value = { contactFormSubmissionRecipients: "team@example.org" };
   });
 
   it("tells them in the morning of the day of calls, how many", async () => {
-    repo.claimCallNotices.mockResolvedValueOnce([call, { ...call, id: 8 }]);
-    await service.tick(NOW);
+    expect(await tellOf(2)).toBe(true);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "team@example.org",
         subject: "Calls to make today: 2",
       }),
     );
-    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
   });
 
   it("tells them on the next go when it couldn't", async () => {
-    repo.claimCallNotices.mockResolvedValueOnce([call]);
     send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
-    await service.tick(NOW);
-    expect(repo.unclaimCallNotices).toHaveBeenCalledWith([7]);
+    expect(await tellOf(1)).toBe(false);
   });
 
   it("doesn't tell them again when only one of their addresses failed", async () => {
     emailConfig.value = {
       contactFormSubmissionRecipients: "team@example.org\nbroken@example.org",
     };
-    repo.claimCallNotices.mockResolvedValueOnce([call]);
     send.mockResolvedValueOnce(undefined);
     send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
-    await service.tick(NOW);
+    expect(await tellOf(1)).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
   });
 
   it("doesn't try every minute when there's nobody to tell", async () => {
-    emailConfig.value = { contactFormSubmissionRecipients: "" };
-    repo.claimCallNotices.mockResolvedValueOnce([call]);
-    await service.tick(NOW);
+    emailConfig.value = { contactFormSubmissionRecipients: "\n \n" };
+    expect(await tellOf(1)).toBe(true);
     expect(send).not.toHaveBeenCalled();
-    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
   });
 
   it("doesn't in the night", async () => {
     await service.tick(new Date("2026-12-10T00:00:00.000Z"));
-    expect(repo.claimCallNotices).not.toHaveBeenCalled();
+    expect(repo.tellOfCalls).not.toHaveBeenCalled();
   });
 
   it("forgets what's done with on every go", async () => {
@@ -513,10 +518,6 @@ describe("a recipient whose time ran out", () => {
 
   beforeEach(() => {
     resetMocks();
-    repo.claimDue.mockResolvedValue(undefined);
-    repo.claimReminders.mockResolvedValue([]);
-    repo.claimCallNotices.mockResolvedValue([]);
-    repo.settleExpired.mockResolvedValue([]);
     donors.findById.mockResolvedValue({
       id: 5,
       email: "jaan@example.org",
@@ -530,20 +531,19 @@ describe("a recipient whose time ran out", () => {
   });
 
   it("has the gift settled, and its donor told, in the daytime", async () => {
-    repo.settleExpired.mockResolvedValueOnce([expired]);
+    repo.settleExpired.mockResolvedValueOnce(expired);
     await service.tick(NOW);
     expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect(repo.unsettle).not.toHaveBeenCalled();
   });
 
-  it("is settled again later when the donor's email didn't go", async () => {
-    repo.settleExpired.mockResolvedValueOnce([expired]);
+  it("stays settled when its donor's email doesn't go, and the next is told", async () => {
+    repo.settleExpired
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce({ ...expired, id: 8 });
     sendEmail.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
     await service.tick(NOW);
-    expect(repo.unsettle).toHaveBeenCalledWith(
-      7,
-      new Date(NOW.getTime() + 15 * 60 * 1000),
-    );
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(repo.settleExpired).toHaveBeenCalledTimes(3);
   });
 
   it("waits for the morning", async () => {
@@ -574,9 +574,6 @@ describe("a gift's payment", () => {
 describe("a gift's email in a language whose texts aren't written", () => {
   beforeEach(() => {
     resetMocks();
-    repo.claimReminders.mockResolvedValue([]);
-    repo.settleExpired.mockResolvedValue([]);
-    repo.claimCallNotices.mockResolvedValue([]);
     emailConfig.value = {
       giftSubject: "<%= donorName %> tegi sulle kingituse",
       giftHeading: "<%= recipientName %>, sulle on kingitus!",
