@@ -4,7 +4,7 @@ import {
   daysAfter,
   estonianNow,
   giftDay,
-  giftsSetUp,
+  giftSettings,
   proportionsOfSplit,
   splitByPercent,
   validatePhone,
@@ -72,7 +72,7 @@ describe("splitByPercent", () => {
   });
 });
 
-describe("giftsSetUp", () => {
+describe("giftSettings", () => {
   const settings = {
     giftMinimumAmount: 5,
     giftChooseDays: 7,
@@ -82,20 +82,38 @@ describe("giftsSetUp", () => {
     ],
   };
 
-  it("is so with the smallest gift, the days and a split adding up to 100", () => {
-    expect(giftsSetUp(settings)).toBe(true);
+  it("are the smallest gift, the days and a split adding up to 100", () => {
+    expect(giftSettings(settings)).toEqual({
+      minimum: 5,
+      chooseDays: 7,
+      defaultSplit: [
+        { organizationInternalId: "a", percent: 60 },
+        { organizationInternalId: "b", percent: 40 },
+      ],
+    });
   });
 
-  it("isn't without any of them", () => {
-    expect(giftsSetUp({ ...settings, giftMinimumAmount: null })).toBe(false);
-    expect(giftsSetUp({ ...settings, giftChooseDays: 0 })).toBe(false);
-    expect(giftsSetUp({ ...settings, giftDefaultSplit: [] })).toBe(false);
+  it("read an organization's id as the backend does, without spaces", () => {
     expect(
-      giftsSetUp({
+      giftSettings({
+        ...settings,
+        giftDefaultSplit: [
+          { id: 1, organizationInternalId: " a ", percent: 100 },
+        ],
+      })?.defaultSplit,
+    ).toEqual([{ organizationInternalId: "a", percent: 100 }]);
+  });
+
+  it("aren't there without any of them", () => {
+    expect(giftSettings({ ...settings, giftMinimumAmount: null })).toBeNull();
+    expect(giftSettings({ ...settings, giftChooseDays: 0 })).toBeNull();
+    expect(giftSettings({ ...settings, giftDefaultSplit: [] })).toBeNull();
+    expect(
+      giftSettings({
         ...settings,
         giftDefaultSplit: [{ id: 1, organizationInternalId: "a", percent: 90 }],
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 });
 

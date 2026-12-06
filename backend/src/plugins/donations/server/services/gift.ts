@@ -5,8 +5,11 @@
  * default split once their time has run out.
  */
 import type { Core } from "@strapi/strapi";
-import { giftsRepository, donorsRepository } from "../../../../db/repositories";
-import { donationsRepository } from "../../../../db/repositories";
+import {
+  donationsRepository,
+  donorsRepository,
+  giftsRepository,
+} from "../../../../db/repositories";
 import type { Gift } from "../../../../db/schema";
 import {
   emailSender,
@@ -80,6 +83,9 @@ const PREVIEW_FIELDS = [
   "amount",
 ] as const;
 const marker = (field: (typeof PREVIEW_FIELDS)[number]) => `@@${field}@@`;
+
+/** Why an email whose process stopped while sending it wasn't sent. */
+const STOPPED = "Its sending stopped before it said how it went";
 
 /** What a gift link's token is signed for. */
 const PURPOSE = "gift";
@@ -352,17 +358,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     };
   }
 
-  /** A donation's gift-related facts: who gave it, how much, and its split. */
+  /** A donation's gift-related facts: how much it is, and its split. */
   async function donationFacts(donationId: number) {
     const donation =
       await donationsRepository.findByIdWithRelations(donationId);
     if (!donation) throw new Error(`Donation ${donationId} not found`);
-    const donor = donation.donorId
-      ? await donorsRepository.findById(donation.donorId)
-      : undefined;
     return {
       donation,
-      donor,
       split: donation.organizationDonations.map(
         ({ organizationInternalId, amount }) => ({
           organizationInternalId,
@@ -555,6 +557,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   async function donorEmailData(
     gift: Gift,
     facts: Awaited<ReturnType<typeof donationFacts>>,
+    donor: { firstName: string | null; lastName: string | null },
     emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
     estonian: Awaited<ReturnType<typeof findEmailConfig>>,
     locale: Locale,
@@ -598,12 +601,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             lineValues,
           )
         : "";
-    const firstName = facts.donor?.firstName ?? "";
+    const firstName = donor.firstName ?? "";
+    const lastName = donor.lastName ?? "";
     return {
       firstName,
       firstNameHtml: sanitize(firstName),
-      lastName: facts.donor?.lastName ?? "",
-      lastNameHtml: sanitize(facts.donor?.lastName ?? ""),
+      lastName,
+      lastNameHtml: sanitize(lastName),
       recipientName: gift.recipientName,
       recipientNameHtml: sanitize(gift.recipientName),
       amount: formatAmount(facts.donation.amount / 100, locale),
@@ -628,7 +632,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     known?: Awaited<ReturnType<typeof donationFacts>>,
   ): Promise<boolean> {
     const facts = known ?? (await donationFacts(gift.donationId));
-    if (!facts.donor?.email) return false;
+    const donor = facts.donation.donorId
+      ? await donorsRepository.findById(facts.donation.donorId)
+      : undefined;
+    if (!donor?.email) return false;
     const locale = toLocale(facts.donation.locale);
     const emailConfig = await findEmailConfig(strapi, locale);
     if (!emailConfig) throw new Error("Email config not found");
@@ -642,30 +649,35 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     if (!template.subject || !(template.text || template.html)) return false;
     await sendEmail(strapi, {
       recipient: {
-        to: facts.donor.email,
+        to: donor.email,
         replyTo: emailConfig.confirmationReplyTo,
       },
       template,
-      data: await donorEmailData(gift, facts, emailConfig, estonian, locale),
+      data: await donorEmailData(
+        gift,
+        facts,
+        donor,
+        emailConfig,
+        estonian,
+        locale,
+      ),
       locale,
       emailConfig,
-      donorId: facts.donor.id,
+      donorId: donor.id,
     });
     return true;
   }
 
-  /** Run something for each gift, logging a failure instead of stopping. */
-  async function each(
-    gifts: Gift[],
+  /** Do something with a gift, logging a failure instead of stopping. */
+  async function logged(
+    gift: Gift,
     what: string,
     run: (gift: Gift) => Promise<unknown>,
   ) {
-    for (const gift of gifts) {
-      try {
-        await run(gift);
-      } catch (error) {
-        strapi.log.error(`Gift ${gift.id}: ${what} failed: ${describe(error)}`);
-      }
+    try {
+      await run(gift);
+    } catch (error) {
+      strapi.log.error(`Gift ${gift.id}: ${what} failed: ${describe(error)}`);
     }
   }
 
@@ -797,7 +809,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const now = new Date();
       const due = await giftsRepository.claimDue(now, { giftId: gift.id });
       if (due)
-        await each([due], "sending", (claimed) => sendClaimed(claimed, now));
+        await logged(due, "sending", (claimed) => sendClaimed(claimed, now));
       return receipt;
     },
 
@@ -806,19 +818,28 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * choose in the daytime, and the default split for those whose time ran
      * out. `stopping` says when the process is shutting down: it stops
      * between emails. Each is taken one at a time, so a process that stops
-     * has at most the one it's sending taken (see releaseStale), and at the
+     * has at most the one it's sending taken (see findStaleEmails), and at the
      * time it's taken, not when the go began: one taken late in a long go
      * doesn't look stale to another process, nor wait less to be tried
      * again.
      */
     async tick(now = new Date(), stopping: () => boolean = () => false) {
-      await giftsRepository.releaseStale(now);
+      // What a process that stopped left taken: an email counts as a try
+      // that failed, and a reminder goes back as it was.
+      for (const stale of await giftsRepository.findStaleEmails(now)) {
+        await logged(stale, "putting it back", async (taken) => {
+          if (await giftsRepository.putBack(taken, now, STOPPED)) {
+            await failed(taken, STOPPED);
+          }
+        });
+      }
+      await giftsRepository.releaseStaleReminders(now);
 
       for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
         const at = new Date();
         const gift = await giftsRepository.claimDue(at);
         if (!gift) break;
-        await each([gift], "sending", (claimed) => sendClaimed(claimed, at));
+        await logged(gift, "sending", (claimed) => sendClaimed(claimed, at));
       }
       if (stopping()) return;
 
@@ -831,7 +852,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             REMIND_BEFORE_MS,
           );
           if (!gift) break;
-          await each([gift], "the reminder", (claimed) => remind(claimed, at));
+          await logged(gift, "the reminder", (claimed) => remind(claimed, at));
         }
         if (stopping()) return;
 
@@ -852,7 +873,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         for (let told = 0; told < MAX_SENDS_PER_GO && !stopping(); told++) {
           const gift = await giftsRepository.settleExpired(new Date());
           if (!gift) break;
-          await each([gift], "telling its donor", (settled) =>
+          await logged(gift, "telling its donor", (settled) =>
             emailDonor(settled, "Defaulted"),
           );
         }
@@ -926,10 +947,6 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const str = (value: unknown, max: number) =>
         typeof value === "string" ? value.trim().slice(0, max) : "";
       const chooser = gift.chooser === "recipient" ? "recipient" : "donor";
-      const amount =
-        typeof input.amount === "number" && Number.isFinite(input.amount)
-          ? Math.max(0, Math.round(input.amount))
-          : 0;
       // Only an email where the donor chooses shows the split.
       const split: Split =
         chooser === "recipient"
@@ -945,7 +962,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
                 .filter(({ amount: a }) => a > 0)
             : [];
       // What the donor types goes in as they type, without asking again:
-      // the email has places marked for it.
+      // the email has places marked for it, the amount's too.
       const email = await recipientEmail(
         "gift",
         {
@@ -958,7 +975,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           chooser,
           chooseBy: null,
         },
-        { amount, split },
+        { amount: 0, split },
         // Names only of what the site shows: anyone can ask for a preview.
         { amountText: marker("amount"), published: true },
       );

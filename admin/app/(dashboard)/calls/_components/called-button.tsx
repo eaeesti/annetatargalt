@@ -1,47 +1,33 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Button } from "../../../../components/ui/button";
-import {
-  CONNECTION_FAILED,
-  failureMessage,
-} from "../../../../lib/failure-message";
+import { ConfirmButton } from "../../../../components/confirm-button";
+import { failureMessage } from "../../../../lib/failure-message";
 
 /**
- * Marks a gift's call made: it leaves the list, and its number is deleted,
- * so it can't be called again from here.
+ * Marks a gift's call made, once asked whether it was: it leaves the list,
+ * and its number is deleted, so a slip of the finger can't be undone.
  */
 export function CalledButton({ giftId }: { giftId: number }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  async function markCalled() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/gifts/${giftId}/called`, {
-        method: "POST",
-      });
-      if (!res.ok) {
-        setError(await failureMessage(res, "Couldn't mark it called."));
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError(CONNECTION_FAILED);
-    } finally {
-      setBusy(false);
-    }
+  async function markCalled(): Promise<string | null> {
+    const res = await fetch(`/api/gifts/${giftId}/called`, { method: "POST" });
+    if (!res.ok) return failureMessage(res, "Couldn't mark it called.");
+    router.refresh();
+    return null;
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Button onClick={markCalled} disabled={busy}>
-        Called
-      </Button>
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
+    <ConfirmButton
+      title="Was this call made?"
+      description="It leaves the list, and the number is deleted for good."
+      confirmLabel="Called"
+      action={markCalled}
+      trigger={<Button />}
+    >
+      Called
+    </ConfirmButton>
   );
 }

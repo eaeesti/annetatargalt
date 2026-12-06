@@ -60,34 +60,54 @@ export interface GiftView {
 /** A gift's token, as its page keeps it (see email-settings-token). */
 export const GIFT_TOKEN = { field: "gift", key: "giftToken" };
 
+/** The gift settings the site's settings (Global) have. */
+export interface GiftSettings {
+  /** The smallest gift, in euros */
+  minimum: number;
+  /** How many days the recipient has to choose */
+  chooseDays: number;
+  /** Where a gift goes until the recipient chooses: whole percents */
+  defaultSplit: { organizationInternalId: string; percent: number }[];
+}
+
 /**
- * Whether the site's settings have all the gift form needs, as the backend
- * checks them (its giftSettings): the smallest gift, the days to choose,
- * and a default split in whole percents adding up to 100. Without them the
- * backend refuses every gift.
+ * The gift settings, read as the backend reads them (its giftSettings):
+ * null when they aren't all there, or the split doesn't add up to 100%,
+ * and the backend refuses every gift.
  */
-export function giftsSetUp({
+export function giftSettings({
   giftMinimumAmount,
   giftChooseDays,
   giftDefaultSplit,
 }: Pick<
   StrapiGlobal,
   "giftMinimumAmount" | "giftChooseDays" | "giftDefaultSplit"
->): boolean {
-  const percents = giftDefaultSplit.flatMap(
-    ({ organizationInternalId, percent }) =>
-      organizationInternalId?.trim() && typeof percent === "number"
-        ? [percent]
-        : [],
+>): GiftSettings | null {
+  const defaultSplit = giftDefaultSplit.flatMap(
+    ({ organizationInternalId, percent }) => {
+      const id = organizationInternalId?.trim();
+      return id && typeof percent === "number"
+        ? [{ organizationInternalId: id, percent }]
+        : [];
+    },
   );
-  return (
-    typeof giftMinimumAmount === "number" &&
-    giftMinimumAmount >= 1 &&
-    typeof giftChooseDays === "number" &&
-    giftChooseDays >= 1 &&
-    percents.every((percent) => Number.isInteger(percent) && percent > 0) &&
-    percents.reduce((sum, percent) => sum + percent, 0) === 100
-  );
+  if (typeof giftMinimumAmount !== "number" || giftMinimumAmount < 1) {
+    return null;
+  }
+  if (typeof giftChooseDays !== "number" || giftChooseDays < 1) return null;
+  if (
+    defaultSplit.some(
+      ({ percent }) => !Number.isInteger(percent) || percent <= 0,
+    ) ||
+    defaultSplit.reduce((sum, { percent }) => sum + percent, 0) !== 100
+  ) {
+    return null;
+  }
+  return {
+    minimum: giftMinimumAmount,
+    chooseDays: giftChooseDays,
+    defaultSplit,
+  };
 }
 
 const TIME_ZONE = "Europe/Tallinn";

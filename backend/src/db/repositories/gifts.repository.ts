@@ -24,19 +24,18 @@ import {
 } from "../schema";
 import { estonianDate, estonianMidnight } from "../../utils/estonian-time";
 
-/** How many times an email is tried before it's failed. */
-export const MAX_ATTEMPTS = 5;
+/**
+ * How long an email waits to be tried again after its first try, its
+ * second, and every one after that.
+ */
+const RETRY_AFTER_MS = [60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
 
 /**
- * How long an email waits to be tried again after its first try, second
- * and so on: a mail server that's down for a while doesn't use them all up.
+ * How many times an email is tried before it's failed: the quick tries,
+ * then every hour for three days, so that a mail server down for a day,
+ * as on Christmas morning, fails none of the gifts due meanwhile.
  */
-const RETRY_AFTER_MS = [
-  60 * 1000,
-  15 * 60 * 1000,
-  60 * 60 * 1000,
-  4 * 60 * 60 * 1000,
-];
+export const MAX_ATTEMPTS = RETRY_AFTER_MS.length + 3 * 24;
 
 /**
  * How long a process can be sending an email before it's taken to have
@@ -255,30 +254,35 @@ export class GiftsRepository {
   }
 
   /**
-   * Put back the emails and reminders taken by a process that stopped
-   * before it said how they went, to be sent again: one may have gone out,
-   * but twice is better than never. Returns how many.
+   * The emails taken by a process that stopped before it said how they
+   * went, as it took them: each is a try that failed, to be put back
+   * (putBack). One may have gone out, but twice is better than never, and
+   * one that stops every process that sends it is failed in the end.
    */
-  async releaseStale(now: Date): Promise<number> {
+  async findStaleEmails(now: Date): Promise<Gift[]> {
+    return this.database.query.gifts.findMany({
+      where: and(
+        lt(gifts.sendingAt, new Date(now.getTime() - STALE_CLAIM_MS)),
+        isNull(gifts.sentAt),
+        isNull(gifts.failedAt),
+      ),
+    });
+  }
+
+  /**
+   * Put back the reminders taken by a process that stopped before it said
+   * how they went, to be sent again: they're taken only while there's
+   * time to choose. Returns how many.
+   */
+  async releaseStaleReminders(now: Date): Promise<number> {
     const before = new Date(now.getTime() - STALE_CLAIM_MS);
-    const emails = await this.database
-      .update(gifts)
-      .set({ sendingAt: null, updatedAt: now })
-      .where(
-        and(
-          lt(gifts.sendingAt, before),
-          isNull(gifts.sentAt),
-          isNull(gifts.failedAt),
-        ),
-      )
-      .returning({ id: gifts.id });
     // A reminder that went, or never will, has its address forgotten
     const reminders = await this.database
       .update(gifts)
       .set({ remindedAt: null, updatedAt: now })
       .where(and(lt(gifts.remindedAt, before), isNotNull(gifts.recipientEmail)))
       .returning({ id: gifts.id });
-    return emails.length + reminders.length;
+    return reminders.length;
   }
 
   /**
@@ -374,25 +378,35 @@ export class GiftsRepository {
    * `afterMs` after it was made, the names and message too: a payment that
    * hasn't come by then won't, and one that does is a donation like any
    * other, its gift given up on, and where it goes settled as it is.
+   *
+   * The donations are locked meanwhile: a payment that comes now waits, and
+   * finds its gift given up on (GiftService.afterPaid), or was in first, and
+   * its gift isn't one of these.
    */
   async forgetUnpaid(now: Date, afterMs: number): Promise<void> {
-    const unpaid = and(
-      isNull(gifts.forgottenAt),
-      lt(gifts.createdAt, new Date(now.getTime() - afterMs)),
-      inArray(
-        gifts.donationId,
-        this.database
-          .select({ id: donations.id })
-          .from(donations)
-          .where(eq(donations.finalized, false)),
-      ),
-    );
     await this.database.transaction(async (tx) => {
-      await settleUnchosen(tx, unpaid, now);
+      const unpaid = await tx
+        .select({ id: gifts.id })
+        .from(gifts)
+        .innerJoin(donations, eq(donations.id, gifts.donationId))
+        .where(
+          and(
+            eq(donations.finalized, false),
+            isNull(gifts.forgottenAt),
+            lt(gifts.createdAt, new Date(now.getTime() - afterMs)),
+          ),
+        )
+        .for("update");
+      if (unpaid.length === 0) return;
+      const these = inArray(
+        gifts.id,
+        unpaid.map(({ id }) => id),
+      );
+      await settleUnchosen(tx, these, now);
       await tx
         .update(gifts)
         .set({ ...FORGOTTEN, forgottenAt: now, updatedAt: now })
-        .where(unpaid);
+        .where(these);
     });
   }
 

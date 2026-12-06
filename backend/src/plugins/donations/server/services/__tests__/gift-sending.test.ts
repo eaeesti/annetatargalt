@@ -7,7 +7,8 @@ const repo = vi.hoisted(() => ({
   markSent: vi.fn(),
   putBack: vi.fn(),
   markFailed: vi.fn(),
-  releaseStale: vi.fn(),
+  findStaleEmails: vi.fn(),
+  releaseStaleReminders: vi.fn(),
   claimReminder: vi.fn(),
   unclaimReminder: vi.fn(),
   forgetAddress: vi.fn(),
@@ -43,6 +44,7 @@ function resetMocks() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   for (const mock of Object.values(repo)) mock.mockReset();
+  repo.findStaleEmails.mockResolvedValue([]);
   organizations.mockReset();
   organizations.mockResolvedValue([]);
   send.mockReset();
@@ -318,8 +320,28 @@ describe("sending a gift's email", () => {
 
   it("puts back what a stopped process left first", async () => {
     await sendOnly(GIFT);
-    expect(repo.releaseStale.mock.invocationCallOrder[0]).toBeLessThan(
-      repo.claimDue.mock.invocationCallOrder[0] ?? 0,
+    for (const putBack of [repo.findStaleEmails, repo.releaseStaleReminders]) {
+      expect(putBack.mock.invocationCallOrder[0]).toBeLessThan(
+        repo.claimDue.mock.invocationCallOrder[0] ?? 0,
+      );
+    }
+  });
+
+  it("counts an email a stopped process left as a try, the last told of", async () => {
+    const stale = { ...GIFT, id: 8 };
+    repo.findStaleEmails.mockResolvedValueOnce([stale]);
+    repo.putBack.mockResolvedValueOnce(true);
+    await service.tick(NOW);
+    expect(repo.putBack).toHaveBeenCalledWith(
+      stale,
+      NOW,
+      "Its sending stopped before it said how it went",
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "team@example.org",
+        subject: "A gift's email couldn't be sent: donation #70",
+      }),
     );
   });
 });

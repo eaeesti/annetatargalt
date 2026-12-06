@@ -156,7 +156,15 @@ describe("GiftsRepository", () => {
         ).toBeUndefined();
         now = back.retryAt;
       }
-      expect(waits).toEqual([MINUTE, 15 * MINUTE, HOUR, 4 * HOUR]);
+      // Soon, then every hour, for over three days
+      expect(waits).toEqual([
+        MINUTE,
+        15 * MINUTE,
+        ...Array<number>(MAX_ATTEMPTS - 3).fill(HOUR),
+      ]);
+      expect(waits.reduce((sum, wait) => sum + wait, 0)).toBeGreaterThan(
+        3 * DAY,
+      );
 
       const last = await giftsRepository.claimDue(now);
       expect(last?.id).toBe(gift.id);
@@ -209,30 +217,33 @@ describe("GiftsRepository", () => {
       // Taken, and stuck long enough to be let go and taken by another
       const first = await giftsRepository.claimDue(at(-20 * MINUTE));
       if (!first) throw new Error("Not taken");
-      await giftsRepository.releaseStale(NOW);
-      const second = await giftsRepository.claimDue(NOW);
+      const [stale] = await giftsRepository.findStaleEmails(NOW);
+      expect(stale?.id).toBe(gift.id);
+      if (!stale) return;
+      await giftsRepository.putBack(stale, NOW, "Stopped");
+      const second = await giftsRepository.claimDue(at(MINUTE));
       expect(second?.id).toBe(gift.id);
       if (!second) return;
       const chooseBy = at(7 * DAY);
-      await giftsRepository.markSent(second, NOW, chooseBy);
+      await giftsRepository.markSent(second, at(MINUTE), chooseBy);
 
       // The first process's send fails after all
       expect(await giftsRepository.markFailed(first, NOW, "550")).toBe(false);
       expect(await giftsRepository.putBack(first, NOW, "421")).toBe(false);
-      await giftsRepository.markSent(first, at(MINUTE), null);
+      await giftsRepository.markSent(first, at(2 * MINUTE), null);
       expect(await reload(gift.id)).toMatchObject({
-        sentAt: NOW,
+        sentAt: at(MINUTE),
         chooseBy,
         failedAt: null,
-        attempts: 0,
+        attempts: 1,
         chosenAt: null,
         recipientEmail: "mari@example.com",
       });
     });
   });
 
-  describe("releaseStale", () => {
-    it("puts back an email taken long ago and never finished", async () => {
+  describe("what a stopped process left taken", () => {
+    it("is an email taken long ago and never finished, put back as a try", async () => {
       const stale = await createTestGift({
         sendAt: at(-HOUR),
         sendingAt: new Date(NOW.getTime() - STALE_CLAIM_MS - MINUTE),
@@ -246,11 +257,19 @@ describe("GiftsRepository", () => {
         sendingAt: at(-HOUR),
         sentAt: at(-HOUR),
       });
-      expect(await giftsRepository.releaseStale(NOW)).toBe(1);
-      expect((await reload(stale.id)).sendingAt).toBeNull();
+      const found = await giftsRepository.findStaleEmails(NOW);
+      expect(found.map(({ id }) => id)).toEqual([stale.id]);
+      const [taken] = found;
+      if (!taken) return;
+      expect(await giftsRepository.putBack(taken, NOW, "Stopped")).toBe(false);
+      expect(await reload(stale.id)).toMatchObject({
+        sendingAt: null,
+        attempts: 1,
+        retryAt: at(MINUTE),
+      });
       expect((await reload(recent.id)).sendingAt).toEqual(at(-MINUTE));
       expect((await reload(sent.id)).sendingAt).toEqual(at(-HOUR));
-      expect((await giftsRepository.claimDue(NOW))?.id).toBe(stale.id);
+      expect((await giftsRepository.claimDue(at(MINUTE)))?.id).toBe(stale.id);
     });
 
     it("puts back a reminder taken long ago and never finished", async () => {
@@ -262,7 +281,7 @@ describe("GiftsRepository", () => {
         recipientEmail: null,
       });
       const recent = await sentGift(at(DAY), { remindedAt: at(-MINUTE) });
-      expect(await giftsRepository.releaseStale(NOW)).toBe(1);
+      expect(await giftsRepository.releaseStaleReminders(NOW)).toBe(1);
       expect((await reload(stale.id)).remindedAt).toBeNull();
       expect((await reload(reminded.id)).remindedAt).toEqual(taken);
       expect((await reload(recent.id)).remindedAt).toEqual(at(-MINUTE));

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { donate } from "../../helpers/api.ts";
+import { giftField, giftOf } from "../../helpers/db.ts";
 import { uniqueEmail, waitForEmail } from "../../helpers/fakes.ts";
+import { clickToOpen } from "../../helpers/page.ts";
 import {
   callsTodayInTallinn,
   daytimeInTallinn,
@@ -14,10 +16,11 @@ test("a gift by phone is on the list of calls until it's made", async ({
   const recipient = `Helin ${Date.now()}`;
   // For today, until it's too late in the day for a call
   const today = callsTodayInTallinn();
+  const donor = uniqueEmail();
   await donate({
     firstName: "Kalle",
     lastName: "Kõne",
-    email: uniqueEmail(),
+    email: donor,
     amount: 20,
     gift: {
       delivery: "call",
@@ -30,8 +33,13 @@ test("a gift by phone is on the list of calls until it's made", async ({
     },
   });
 
-  // In the daytime, the team is told that its day has come
+  // In the daytime, the team is told that its day has come: of this call
+  // too, as a notice says no names, and another test's may come first
   if (today && daytimeInTallinn()) {
+    const giftId = giftOf(donor);
+    await expect
+      .poll(() => giftField(giftId, "notified_at"), { timeout: 10_000 })
+      .not.toBe("");
     const notice = await waitForEmail(TEAM_EMAIL, "Calls to make today");
     expect(notice.text).toContain("Calls page");
     expect(notice.text).not.toContain(recipient);
@@ -43,7 +51,10 @@ test("a gift by phone is on the list of calls until it's made", async ({
   await expect(card).toContainText("Palju õnne!");
   if (today) await expect(card).toContainText("Today");
 
-  await card.getByRole("button", { name: "Called" }).click();
+  // Asked first, as the number goes with it
+  const confirm = page.getByRole("alertdialog");
+  await clickToOpen(card.getByRole("button", { name: "Called" }), confirm);
+  await confirm.getByRole("button", { name: "Called" }).click();
   await expect(page.getByText(recipient)).toBeHidden();
 });
 

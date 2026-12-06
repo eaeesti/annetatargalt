@@ -43,6 +43,7 @@ import {
   daysAfter,
   estonianNow,
   giftDay,
+  giftSettings,
   proportionsOfSplit,
   splitByPercent,
   validatePhone,
@@ -216,8 +217,10 @@ export default function GiftForm({
       value,
       label: withCurrency(value, global.currency, locale),
     }));
-  const minimum = global.giftMinimumAmount ?? 0;
-  const chooseDays = global.giftChooseDays ?? 0;
+  // As the backend reads them; the section shows no form without them
+  const settings = giftSettings(global);
+  const minimum = settings?.minimum ?? 0;
+  const chooseDays = settings?.chooseDays ?? 0;
 
   const [gift, setGift] = useState<GiftState>(() => ({
     recipientName: "",
@@ -228,7 +231,7 @@ export default function GiftForm({
     message: "",
     locale,
     sendNow: true,
-    sendDate: firstDay(31),
+    sendDate: firstDay(scheduleDays),
     sendHour: 9,
     wrapper: "red-dots",
     chooser: "donor",
@@ -390,12 +393,7 @@ export default function GiftForm({
           .data.flatMap((cause) => cause.organizations)
           .find((organization) => organization.internalId === internalId)
           ?.title ?? internalId);
-  const defaultPercents = global.giftDefaultSplit.flatMap(
-    ({ organizationInternalId, percent }) =>
-      organizationInternalId && percent
-        ? [{ organizationInternalId, percent }]
-        : [],
-  );
+  const defaultPercents = settings?.defaultSplit ?? [];
   const defaultSplit = splitByPercent(amountCents, defaultPercents).map(
     (share) => ({
       ...share,
@@ -447,7 +445,6 @@ export default function GiftForm({
             locale: gift.locale,
             chooser,
           },
-          amount: amountCents,
           amounts: chooser === "donor" ? donorAmounts() : [],
         }
       : null;
