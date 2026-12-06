@@ -514,9 +514,24 @@ test.describe("a gift, every other way", () => {
     ]) {
       await pickPaper(page, paper);
     }
-    await expect(
-      page.frameLocator("iframe").getByText(", a gift for you"),
-    ).toBeVisible();
+    const preview = page.frameLocator("iframe");
+    await expect(preview.getByText(", a gift for you")).toBeVisible();
+    // Its bow, in strips the site draws: each one there, none refused for
+    // a drawing of the bow or a strip the site doesn't have
+    const strips = preview.locator('img[src*="/api/gift/bow/"]');
+    await expect(strips.first()).toBeVisible();
+    for (const strip of await strips.all()) {
+      await expect
+        .poll(() =>
+          strip.evaluate(
+            (img) =>
+              img instanceof HTMLImageElement &&
+              img.complete &&
+              img.naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+    }
   });
 });
 

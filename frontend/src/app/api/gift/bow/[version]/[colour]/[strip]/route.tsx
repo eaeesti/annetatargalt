@@ -3,6 +3,7 @@ import {
   BOW_STRIPS,
   BOW_HEIGHT,
   BOW_STRIP_HEIGHT,
+  BOW_VERSION,
   BOW_WIDTH,
   RIBBON,
   RIBBON_ACROSS_TOP,
@@ -12,7 +13,7 @@ import type { GiftOptions } from "@/utils/gift";
 import { getStrapiURL, readStrapiJson } from "@/utils/strapi";
 
 interface Context {
-  params: Promise<{ colour: string; strip: string }>;
+  params: Promise<{ version: string; colour: string; strip: string }>;
 }
 
 /** Drawn at twice its size, for sharp screens. */
@@ -40,11 +41,17 @@ async function ribbons(): Promise<Set<string> | null> {
 
 // A strip of the bow on a gift's email (see BOW_STRIPS), in its ribbon's
 // colour ("dc2626"), as a PNG: emails don't show SVG. The same address always
-// makes the same picture, so browsers and mail proxies may keep it for good.
+// makes the same picture, so browsers and mail proxies may keep it for good:
+// a new drawing has a new version, and with it new addresses. An earlier
+// drawing's strips aren't drawn, rather than this one's in its places.
 export async function GET(_request: Request, { params }: Context) {
-  const { colour, strip: index } = await params;
+  const { version, colour, strip: index } = await params;
   const strip = /^\d$/.test(index) ? BOW_STRIPS[Number(index)] : undefined;
-  if (!/^[0-9a-f]{6}$/i.test(colour) || !strip) {
+  if (
+    version !== String(BOW_VERSION) ||
+    !/^[0-9a-f]{6}$/i.test(colour) ||
+    !strip
+  ) {
     return new Response(null, { status: 404 });
   }
   const known = await ribbons();

@@ -6,11 +6,19 @@ import type { CSSProperties } from "react";
  * ribbon. Two teardrop loops, open so the ribbon and the paper show
  * through, a knot, and two curving tails with notched ends. The page shows
  * it as it is (Bow.tsx); emails, which can't, get it as PNG strips of the
- * same drawing (/api/gift/bow/<colour>/<strip>).
+ * same drawing (/api/gift/bow/<version>/<colour>/<strip>).
  *
  * Its measures are the backend's (utils/gift-email.ts), where the email
  * lays the box out around it: change one, change the other.
  */
+
+/**
+ * Which drawing of the bow this is, in its pictures' addresses: browsers
+ * and mail proxies keep a picture for good, so a new drawing needs new
+ * addresses. Raise it, and the backend's (BOW_VERSION in its
+ * utils/gift-email), whenever the drawing changes.
+ */
+export const BOW_VERSION = 2;
 
 /** The picture's size, in pixels */
 export const BOW_WIDTH = 168;
