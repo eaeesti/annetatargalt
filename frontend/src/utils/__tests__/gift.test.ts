@@ -4,7 +4,6 @@ import {
   daysAfter,
   estonianNow,
   giftDay,
-  giftTokenIn,
   proportionsOfSplit,
   splitByPercent,
   validatePhone,
@@ -30,17 +29,23 @@ describe("daysAfter", () => {
 });
 
 describe("canArrive", () => {
+  const limits = { scheduleDays: 31, callTodayUntilHour: 18 };
+
   it("takes an email from a later hour today to the window's last day", () => {
-    expect(canArrive("email", "2026-12-05", 19, 31, NOW)).toBe(true);
-    expect(canArrive("email", "2026-12-05", 18, 31, NOW)).toBe(false);
-    expect(canArrive("email", "2027-01-04", 9, 31, NOW)).toBe(true);
-    expect(canArrive("email", "2027-01-05", 9, 31, NOW)).toBe(false);
-    expect(canArrive("email", "", 9, 31, NOW)).toBe(false);
+    expect(canArrive("email", "2026-12-05", 19, limits, NOW)).toBe(true);
+    expect(canArrive("email", "2026-12-05", 18, limits, NOW)).toBe(false);
+    expect(canArrive("email", "2027-01-04", 9, limits, NOW)).toBe(true);
+    expect(canArrive("email", "2027-01-05", 9, limits, NOW)).toBe(false);
+    expect(canArrive("email", "", 9, limits, NOW)).toBe(false);
   });
 
-  it("takes a call any time today, but not yesterday", () => {
-    expect(canArrive("call", "2026-12-05", 0, 31, NOW)).toBe(true);
-    expect(canArrive("call", "2026-12-04", 0, 31, NOW)).toBe(false);
+  it("takes a call today until 18:00, but never yesterday", () => {
+    // 17:59 in Tallinn
+    const before = new Date("2026-12-05T15:59:00.000Z");
+    expect(canArrive("call", "2026-12-05", 0, limits, before)).toBe(true);
+    expect(canArrive("call", "2026-12-05", 0, limits, NOW)).toBe(false);
+    expect(canArrive("call", "2026-12-06", 0, limits, NOW)).toBe(true);
+    expect(canArrive("call", "2026-12-04", 0, limits, before)).toBe(false);
   });
 });
 
@@ -62,14 +67,6 @@ describe("validatePhone", () => {
     expect(validatePhone("+372 5123 4567")).toBe(true);
     expect(validatePhone("123")).toBe(false);
     expect(validatePhone("call me")).toBe(false);
-  });
-});
-
-describe("giftTokenIn", () => {
-  it("reads the gift's token from a fragment", () => {
-    expect(giftTokenIn("#gift=12.abc")).toBe("12.abc");
-    expect(giftTokenIn("#token=12.abc")).toBeNull();
-    expect(giftTokenIn("")).toBeNull();
   });
 });
 

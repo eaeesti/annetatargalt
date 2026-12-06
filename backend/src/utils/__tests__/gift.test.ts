@@ -78,11 +78,16 @@ describe("giftSendAt", () => {
     ).toBe("2026-12-24T07:00:00.000Z");
   });
 
-  it("is the start of the day, for a call, today included", () => {
+  it("is the start of the day, for a call, today included until 18:00", () => {
     expect(giftSendAt({ date: "2026-12-24" }, "call", NOW)?.toISOString()).toBe(
       "2026-12-23T22:00:00.000Z",
     );
-    expect(giftSendAt({ date: "2026-12-05" }, "call", NOW)).not.toBeNull();
+    // 17:59 and 18:00 in Tallinn
+    const before = new Date("2026-12-05T15:59:00.000Z");
+    const after = new Date("2026-12-05T16:00:00.000Z");
+    expect(giftSendAt({ date: "2026-12-05" }, "call", before)).not.toBeNull();
+    expect(giftSendAt({ date: "2026-12-05" }, "call", after)).toBeNull();
+    expect(giftSendAt({ date: "2026-12-06" }, "call", after)).not.toBeNull();
   });
 
   it("refuses a time that's past, too far ahead, or not one", () => {

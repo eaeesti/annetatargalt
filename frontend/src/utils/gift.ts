@@ -26,7 +26,15 @@ export interface GiftOptions {
   messageMaxLength: Record<GiftDelivery, number>;
   /** How many days ahead a gift can be set to arrive */
   scheduleDays: number;
+  /** The hour in Estonia from which a call can't be for today any more */
+  callTodayUntilHour: number;
 }
+
+/** How far ahead a gift can arrive, and until when today a call can. */
+export type ArrivalLimits = Pick<
+  GiftOptions,
+  "scheduleDays" | "callTodayUntilHour"
+>;
 
 /** A gift as its recipient's page shows it. */
 export interface GiftView {
@@ -45,11 +53,6 @@ export interface GiftView {
   /** "recipient", or "default" when their time ran out */
   chosenBy: string | null;
   split: { organizationInternalId: string; title: string; amount: number }[];
-}
-
-/** The gift's token in a page's fragment, as the links in its emails put it. */
-export function giftTokenIn(hash: string): string | null {
-  return new URLSearchParams(hash.slice(1)).get("gift") || null;
 }
 
 /** A gift's token, as its page keeps it (see email-settings-token). */
@@ -85,13 +88,13 @@ export function daysAfter(date: string, days: number): string {
 
 /**
  * Whether a gift can be set to arrive then: from now (an email at a later
- * hour, a call any time today) to `scheduleDays` days ahead.
+ * hour, a call today until the evening) to `scheduleDays` days ahead.
  */
 export function canArrive(
   delivery: GiftDelivery,
   date: string,
   hour: number,
-  scheduleDays: number,
+  { scheduleDays, callTodayUntilHour }: ArrivalLimits,
   now = new Date(),
 ): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
@@ -99,7 +102,10 @@ export function canArrive(
   if (date < today.date || date > daysAfter(today.date, scheduleDays - 1)) {
     return false;
   }
-  return delivery === "call" || date > today.date || hour > today.hour;
+  if (date > today.date) return true;
+  return delivery === "call"
+    ? today.hour < callTodayUntilHour
+    : hour > today.hour;
 }
 
 /** A number to call: 7 to 15 digits, with spaces, dashes and brackets. */

@@ -4,7 +4,7 @@
  * would count towards the wrong month if periods began at UTC midnight.
  */
 
-const TIME_ZONE = "Europe/Tallinn";
+export const TIME_ZONE = "Europe/Tallinn";
 
 const parts = new Intl.DateTimeFormat("en-GB", {
   timeZone: TIME_ZONE,

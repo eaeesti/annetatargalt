@@ -19,6 +19,7 @@ import {
 } from "../../../../emails";
 import { emailService } from "../../../../strapi-internals";
 import {
+  CALL_TODAY_UNTIL_HOUR,
   DONE_KEPT_MS,
   MESSAGE_MAX_LENGTH,
   REMIND_BEFORE_MS,
@@ -48,7 +49,7 @@ import {
   withoutEmailAddresses,
 } from "../../../../utils/string";
 import { emailImageUrl } from "../../../../utils/email-layout";
-import { estonianHour } from "../../../../utils/estonian-time";
+import { TIME_ZONE, estonianHour } from "../../../../utils/estonian-time";
 
 /** How long a recipient has to choose when the settings don't say. */
 const FALLBACK_CHOOSE_DAYS = 7;
@@ -81,8 +82,6 @@ const marker = (field: (typeof PREVIEW_FIELDS)[number]) => `@@${field}@@`;
 /** What a gift link's token is signed for. */
 const PURPOSE = "gift";
 
-const TIME_ZONE = "Europe/Tallinn";
-
 type Split = { organizationInternalId: string; amount: number }[];
 
 /**
@@ -94,6 +93,21 @@ function describe(error: unknown): string {
   return withoutEmailAddresses(
     error instanceof Error ? error.message : String(error),
   );
+}
+
+/**
+ * A text of an email config, or of the Estonian one when it has none: a
+ * gift in a language whose texts aren't written yet doesn't go out blank.
+ */
+function textOf<T>(
+  config: T,
+  estonian: T | null | undefined,
+  field: keyof T,
+): string | null {
+  const own = config[field];
+  if (typeof own === "string" && own.trim()) return own;
+  const fallback = estonian?.[field];
+  return typeof fallback === "string" ? fallback : null;
 }
 
 /** Whether the mail server surely didn't take an email, and may later. */
@@ -260,6 +274,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const { locale } = gift;
     const emailConfig = await findEmailConfig(strapi, locale);
     if (!emailConfig) throw new Error("Email config not found");
+    const estonian =
+      locale === "et" ? null : await findEmailConfig(strapi, "et");
+    const field = (name: keyof typeof emailConfig) =>
+      textOf(emailConfig, estonian, name);
     const global = await readGlobal(locale);
     const logoFile = global?.navbar?.logo?.file?.url;
     const values = {
@@ -273,7 +291,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const choosing = gift.chooser === "recipient";
     const button = choosing
       ? {
-          text: text(emailConfig.giftOpenButton),
+          text: text(field("giftOpenButton")),
           url: gift.id ? giftUrl(gift.id, locale) : "#",
         }
       : null;
@@ -282,9 +300,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       : await withTitles(donation.split, locale, { published });
 
     const subject = text(
-      kind === "gift"
-        ? emailConfig.giftSubject
-        : emailConfig.giftReminderSubject,
+      field(kind === "gift" ? "giftSubject" : "giftReminderSubject"),
     );
     const wrapper = giftWrapper(gift.wrapper);
     const { html, text: plain } = giftEmail({
@@ -295,14 +311,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         ? { url: emailImageUrl(logoFile), alt: global?.navbar?.logo?.alt ?? "" }
         : null,
       footer: emailConfig.footerText?.trim() || null,
-      heading: text(emailConfig.giftHeading),
+      heading: text(field("giftHeading")),
       paragraphs: [
         text(
-          kind === "reminder"
-            ? emailConfig.giftReminderText
-            : choosing
-              ? emailConfig.giftOpenText
-              : emailConfig.giftText,
+          field(
+            kind === "reminder"
+              ? "giftReminderText"
+              : choosing
+                ? "giftOpenText"
+                : "giftText",
+          ),
         ),
       ].filter(Boolean),
       // When it's theirs to choose, the message waits for them on the page,
@@ -313,7 +331,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           : null,
       summary: split.length
         ? {
-            title: text(emailConfig.giftSummaryTitle),
+            title: text(field("giftSummaryTitle")),
             lines: split.map(({ title, amount }) => ({
               name: title,
               amount: money(amount, global?.currency, locale),
@@ -321,7 +339,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           }
         : null,
       button,
-      about: text(emailConfig.giftAboutText) || null,
+      about: text(field("giftAboutText")) || null,
     });
     return {
       subject,
@@ -353,22 +371,34 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   /**
    * Tells the team, at the contact form's addresses, of something to see
-   * to: no names, numbers or addresses, which are in the admin panel. A
-   * failure is logged, and false.
+   * to: no names, numbers or addresses, which are in the admin panel.
+   * "told" when one of them at least got it, as there's no telling the
+   * others again without telling it twice; "nobody" without addresses;
+   * "failed" when none did, which is logged.
    */
-  async function tellTeam(subject: string, lines: string[]): Promise<boolean> {
+  async function tellTeam(
+    subject: string,
+    lines: string[],
+  ): Promise<"told" | "nobody" | "failed"> {
+    let emailConfig;
     try {
-      const emailConfig = await findEmailConfig(strapi, "et");
-      const recipients = (emailConfig?.contactFormSubmissionRecipients ?? "")
-        .split(/\r\n|\r|\n/)
-        .map((address) => address.trim())
-        .filter(Boolean);
-      if (!emailConfig || recipients.length === 0) {
-        strapi.log.warn(`Nobody to tell: ${subject}`);
-        return false;
-      }
-      const text = lines.join("\n\n");
-      for (const to of recipients) {
+      emailConfig = await findEmailConfig(strapi, "et");
+    } catch (error) {
+      strapi.log.error(`The team wasn't told "${subject}": ${describe(error)}`);
+      return "failed";
+    }
+    const recipients = (emailConfig?.contactFormSubmissionRecipients ?? "")
+      .split(/\r\n|\r|\n/)
+      .map((address) => address.trim())
+      .filter(Boolean);
+    if (!emailConfig || recipients.length === 0) {
+      strapi.log.warn(`Nobody to tell: ${subject}`);
+      return "nobody";
+    }
+    const text = lines.join("\n\n");
+    let told = false;
+    for (const to of recipients) {
+      try {
         await emailService(strapi).send({
           to,
           from: emailSender(strapi, emailConfig),
@@ -377,12 +407,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           html: textIntoParagraphs(sanitize(text)),
           headers: unsubscribeHeaders(strapi, "et", null),
         });
+        told = true;
+      } catch (error) {
+        strapi.log.error(
+          `The team wasn't told "${subject}" at one of its addresses: ${describe(error)}`,
+        );
       }
-      return true;
-    } catch (error) {
-      strapi.log.error(`The team wasn't told "${subject}": ${describe(error)}`);
-      return false;
     }
+    return told ? "told" : "failed";
   }
 
   /** A gift whose email won't go out: the team is told, to tell its donor. */
@@ -486,8 +518,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    * forgotten after it. One that couldn't be made, or the mail server
    * didn't take, is tried again a while later, while there's time.
    */
-  async function remind(gift: Gift, now: Date) {
-    if (!gift.recipientEmail) return;
+  async function remind(claimed: Gift, now: Date) {
+    // As it is now: chosen since it was taken, it needs no reminder
+    const gift = await giftsRepository.findById(claimed.id);
+    if (!gift?.recipientEmail || gift.chosenAt) return;
     const later = new Date(now.getTime() + REMIND_RETRY_MS);
     let email;
     try {
@@ -527,6 +561,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     gift: Gift,
     facts: Awaited<ReturnType<typeof donationFacts>>,
     emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
+    estonian: Awaited<ReturnType<typeof findEmailConfig>>,
     locale: Locale,
   ) {
     const global = await readGlobal(locale);
@@ -546,16 +581,23 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     // Sent with the receipt, or before it: its time had come by the payment.
     const sentNow = gift.sendAt.getTime() <= Date.now();
     const delivery = format(
-      (gift.delivery === "call"
-        ? emailConfig.giftDeliveryCallText
-        : sentNow
-          ? emailConfig.giftDeliveryNowText
-          : emailConfig.giftDeliveryLaterText) ?? "",
+      textOf(
+        emailConfig,
+        estonian,
+        gift.delivery === "call"
+          ? "giftDeliveryCallText"
+          : sentNow
+            ? "giftDeliveryNowText"
+            : "giftDeliveryLaterText",
+      ) ?? "",
       lineValues,
     );
     const choice =
       gift.chooser === "recipient"
-        ? format(emailConfig.giftChoiceText ?? "", lineValues)
+        ? format(
+            textOf(emailConfig, estonian, "giftChoiceText") ?? "",
+            lineValues,
+          )
         : "";
     const firstName = facts.donor?.firstName ?? "";
     return {
@@ -584,16 +626,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   async function emailDonor(
     gift: Gift,
     kind: "Confirmation" | "Chosen" | "Defaulted",
+    known?: Awaited<ReturnType<typeof donationFacts>>,
   ): Promise<boolean> {
-    const facts = await donationFacts(gift.donationId);
+    const facts = known ?? (await donationFacts(gift.donationId));
     if (!facts.donor?.email) return false;
     const locale = toLocale(facts.donation.locale);
     const emailConfig = await findEmailConfig(strapi, locale);
     if (!emailConfig) throw new Error("Email config not found");
+    const estonian =
+      locale === "et" ? null : await findEmailConfig(strapi, "et");
     const template = {
-      subject: emailConfig[`gift${kind}Subject`],
-      text: emailConfig[`gift${kind}Text`],
-      html: emailConfig[`gift${kind}Html`],
+      subject: textOf(emailConfig, estonian, `gift${kind}Subject`),
+      text: textOf(emailConfig, estonian, `gift${kind}Text`),
+      html: textOf(emailConfig, estonian, `gift${kind}Html`),
     };
     if (!template.subject || !(template.text || template.html)) return false;
     await sendEmail(strapi, {
@@ -602,7 +647,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         replyTo: emailConfig.confirmationReplyTo,
       },
       template,
-      data: await donorEmailData(gift, facts, emailConfig, locale),
+      data: await donorEmailData(gift, facts, emailConfig, estonian, locale),
       locale,
       emailConfig,
       donorId: facts.donor.id,
@@ -670,6 +715,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         wrappers: GIFT_WRAPPERS,
         messageMaxLength: MESSAGE_MAX_LENGTH,
         scheduleDays: SCHEDULE_DAYS,
+        callTodayUntilHour: CALL_TODAY_UNTIL_HOUR,
       };
     },
 
@@ -729,6 +775,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async afterPaid(donationId: number): Promise<boolean> {
       const gift = await giftsRepository.findByDonationId(donationId);
       if (!gift) return false;
+      // Paid after it was given up on, and what's personal in it deleted:
+      // a donation like any other, with the usual receipt
+      if (gift.forgottenAt) {
+        await tellTeam(
+          `A gift was paid for after it was given up on: donation #${gift.donationId}`,
+          [
+            `The gift given with donation #${gift.donationId} was paid for only after its recipient, message and how to reach them were deleted, as for a payment that didn't come. It wasn't sent: the donation is one like any other.`,
+            "Its donor doesn't know: you may want to tell them.",
+          ],
+        );
+        return false;
+      }
       let receipt = false;
       try {
         receipt = await emailDonor(gift, "Confirmation");
@@ -753,9 +811,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async tick(now = new Date(), stopping: () => boolean = () => false) {
       await giftsRepository.releaseStale(now);
       for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
-        const gift = await giftsRepository.claimDue(now);
+        // Each taken at the time it's taken: one taken late in a long go
+        // doesn't look stale to another process, nor wait less to be tried
+        // again.
+        const at = sent === 0 ? now : new Date();
+        const gift = await giftsRepository.claimDue(at);
         if (!gift) break;
-        await each([gift], "sending", (claimed) => sendClaimed(claimed, now));
+        await each([gift], "sending", (claimed) => sendClaimed(claimed, at));
       }
       if (stopping()) return;
 
@@ -785,16 +847,31 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
               : `${calls.length} gifts' calls are to be made today.`,
             "Who to call, and what to say, are on the Calls page of the admin panel.",
           ]);
-          if (!told) {
+          if (told === "failed") {
             await giftsRepository.unclaimCallNotices(calls.map(({ id }) => id));
           }
         }
-      }
 
-      const expired = await giftsRepository.settleExpired(now);
-      await each(expired, "the donor's email", (gift) =>
-        emailDonor(gift, "Defaulted"),
-      );
+        // A recipient whose time ran out at midnight: settled now, with
+        // its donor told, not in the night. One whose donor the mail server
+        // didn't take is settled, and told, again later.
+        const expired = await giftsRepository.settleExpired(now);
+        for (const gift of expired) {
+          try {
+            await emailDonor(gift, "Defaulted");
+          } catch (error) {
+            strapi.log.error(
+              `Gift ${gift.id}'s email to its donor wasn't sent: ${describe(error)}`,
+            );
+            if (mayGoLater(error)) {
+              await giftsRepository.unsettle(
+                gift.id,
+                new Date(now.getTime() + REMIND_RETRY_MS),
+              );
+            }
+          }
+        }
+      }
 
       await giftsRepository.forgetUnpaid(now, UNPAID_KEPT_MS);
       await giftsRepository.forgetDone(now, DONE_KEPT_MS);
@@ -841,14 +918,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (!chosen) return false;
       const gift = await giftsRepository.findById(found.gift.id);
       if (!gift) return null;
+      // With the split chosen, for both the donor's email and the page
+      const facts = await donationFacts(gift.donationId);
       try {
-        await emailDonor(gift, "Chosen");
+        await emailDonor(gift, "Chosen", facts);
       } catch (error) {
         strapi.log.error(
           `Gift ${gift.id}'s email to its donor wasn't sent: ${describe(error)}`,
         );
       }
-      return viewOf(gift, await donationFacts(gift.donationId), now);
+      return viewOf(gift, facts, now);
     },
 
     /**

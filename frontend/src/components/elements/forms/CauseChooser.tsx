@@ -128,12 +128,17 @@ interface ChoiceCardProps {
   children?: React.ReactNode;
 }
 
+interface WidthOfProps {
+  text: string;
+  className?: string;
+}
+
 /**
  * Hidden text that only makes what it's in as wide as itself: no taller, and
  * not read out. With digits all as wide (tabular-nums), the widest an amount
  * can be keeps its column from changing as the amount does.
  */
-function WidthOf({ text, className }: { text: string; className?: string }) {
+function WidthOf({ text, className }: WidthOfProps) {
   return (
     <span
       aria-hidden={true}

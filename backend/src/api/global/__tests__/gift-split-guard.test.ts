@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import type { Core } from "@strapi/strapi";
-import { requireUsableGiftSplit, savedGiftSplit } from "../gift-split-guard";
+import {
+  requireSplitOrganizationsKept,
+  requireUsableGiftSplit,
+  savedGiftSplit,
+} from "../gift-split-guard";
 
 type Middleware = (
   context: { uid: string; action: string; params: Record<string, unknown> },
@@ -108,5 +112,72 @@ describe("saving the site's settings", () => {
       }),
     ).toEqual([{ organizationInternalId: "fund", amount: 60 }]);
     expect(savedGiftSplit({ title: "x" })).toBeNull();
+  });
+});
+
+/** The organization guard, with "fund" in the default split, the one saved. */
+function organizationGuard() {
+  let middleware: Middleware | undefined;
+  requireSplitOrganizationsKept(
+    // oxlint-disable-next-line typescript/consistent-type-assertions
+    {
+      documents: Object.assign(
+        () => ({
+          findFirst: async () => ({
+            giftDefaultSplit: [
+              { organizationInternalId: "fund", percent: 100 },
+            ],
+          }),
+        }),
+        {
+          use: (given: Middleware) => {
+            middleware = given;
+          },
+        },
+      ),
+      db: {
+        query: () => ({
+          findMany: async ({ where }: { where: { documentId: string } }) => [
+            { internalId: where.documentId === "doc-fund" ? "fund" : "other" },
+          ],
+        }),
+      },
+    } as unknown as Core.Strapi,
+  );
+  if (!middleware) throw new Error("No middleware");
+  const run = middleware;
+  const next = vi.fn(async () => "done");
+  const act = (action: string, documentId: string, data?: unknown) =>
+    run(
+      {
+        uid: "api::organization.organization",
+        action,
+        params: { documentId, ...(data === undefined ? {} : { data }) },
+      },
+      next,
+    );
+  return { act, next };
+}
+
+describe("taking an organization off the site", () => {
+  it("is refused for one in the gifts' default split", async () => {
+    const { act, next } = organizationGuard();
+    await expect(act("unpublish", "doc-fund")).rejects.toThrow(
+      "fund is in the gifts' default split",
+    );
+    await expect(act("delete", "doc-fund")).rejects.toThrow("default split");
+    await expect(act("update", "doc-fund", { active: false })).rejects.toThrow(
+      "default split",
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("goes ahead for one that isn't, or for other changes", async () => {
+    const { act, next } = organizationGuard();
+    await expect(act("unpublish", "doc-other")).resolves.toBe("done");
+    await expect(
+      act("update", "doc-fund", { title: "A new name" }),
+    ).resolves.toBe("done");
+    expect(next).toHaveBeenCalledTimes(2);
   });
 });

@@ -26,21 +26,19 @@ const HEIGHT = ROWS * ROW;
 const CELL = 14;
 const CELLS = 26;
 
+interface PatternRowProps {
+  wrapper: GiftWrapper;
+  row: string;
+  side: "left" | "right";
+}
+
 /**
  * A row of the pattern in one half of the box: the email's grid, centred
  * on the box's middle, cell k having character k of the row repeated. The
  * right half fills it outwards from the middle; the left does the same
  * right to left, so the two halves meet as one sheet.
  */
-function PatternRow({
-  wrapper,
-  row,
-  side,
-}: {
-  wrapper: GiftWrapper;
-  row: string;
-  side: "left" | "right";
-}) {
+function PatternRow({ wrapper, row, side }: PatternRowProps) {
   const characters = Array.from(row);
   const n = characters.length;
   return (
