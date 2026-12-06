@@ -1,13 +1,8 @@
 import { useEffect, useRef } from "react";
 import { classes } from "@/utils/react";
 import type { GiftWrapper } from "@/utils/gift";
-import {
-  BOW_HEIGHT,
-  BOW_WIDTH,
-  RIBBON,
-  RIBBON_ACROSS_TOP,
-  bowDataUrl,
-} from "@/utils/gift-bow";
+import { RIBBON, RIBBON_ACROSS_TOP } from "@/utils/gift-bow";
+import Bow from "./Bow";
 
 /**
  * A row of the pattern, and the box's rows, as the email lays them out:
@@ -169,13 +164,9 @@ export default function GiftBox({ wrapper, opened, className }: GiftBoxProps) {
           background: wrapper.ribbon,
         }}
       />
-      {/* oxlint-disable-next-line next/no-img-element -- a drawing of our own */}
-      <img
-        src={bowDataUrl(wrapper.ribbon)}
-        width={BOW_WIDTH}
-        height={BOW_HEIGHT}
-        alt=""
-        className="absolute left-1/2 max-w-none -translate-x-1/2"
+      <Bow
+        ribbon={wrapper.ribbon}
+        className="absolute left-1/2 -translate-x-1/2"
         style={{ top: BOW_TOP }}
       />
     </div>

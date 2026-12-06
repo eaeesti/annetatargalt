@@ -21,7 +21,7 @@ const FONT =
 const RIBBON = 24;
 const ROW = 24;
 /** Rows of plain paper above the bow and below it. */
-const ROWS_ABOVE_BOW = 3;
+const ROWS_ABOVE_BOW = 2;
 const ROWS_BELOW_BOW = 2;
 /**
  * The bow, in strips a row high, each only as wide as the bow is in that
@@ -30,8 +30,8 @@ const ROWS_BELOW_BOW = 2;
  * measures them the same (BOW_STRIPS in its utils/gift-bow): change one,
  * change the other.
  */
-const BOW_STRIP_WIDTHS = [152, 152, 120, 58, 78];
-const RIBBON_STRIP = 1;
+const BOW_STRIP_WIDTHS = [150, 158, 158, 166, 176, 138];
+const RIBBON_STRIP = 2;
 /**
  * The pattern's grid: each character in a cell this wide, so that where it
  * falls is known to the pixel, whatever the font. Enough cells to fill the

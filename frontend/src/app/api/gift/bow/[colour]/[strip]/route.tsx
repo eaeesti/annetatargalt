@@ -1,5 +1,13 @@
 import { ImageResponse } from "next/og";
-import { BOW_STRIPS, BOW_STRIP_HEIGHT, bowDataUrl } from "@/utils/gift-bow";
+import {
+  BOW_STRIPS,
+  BOW_HEIGHT,
+  BOW_STRIP_HEIGHT,
+  BOW_WIDTH,
+  RIBBON,
+  RIBBON_ACROSS_TOP,
+} from "@/utils/gift-bow";
+import Bow from "@/components/elements/gift/Bow";
 import type { GiftOptions } from "@/utils/gift";
 import { getStrapiURL, readStrapiJson } from "@/utils/strapi";
 
@@ -44,14 +52,51 @@ export async function GET(_request: Request, { params }: Context) {
   }
   const width = strip.width * SCALE;
   const height = BOW_STRIP_HEIGHT * SCALE;
+  const ribbon = `#${colour.toLowerCase()}`;
+  // The bow with the ribbons it sits on, drawn bigger, and moved so that
+  // only this strip of it is in the picture. (Not with overflow: hidden,
+  // which the drawing tool then cuts the bow's shapes wrongly with: the
+  // picture's edges crop it anyway.)
+  const across = (BOW_WIDTH - strip.width) / 2;
   return new ImageResponse(
-    // oxlint-disable-next-line next/no-img-element -- drawn by Satori, not a page
-    <img
-      src={bowDataUrl(`#${colour.toLowerCase()}`, strip)}
-      width={width}
-      height={height}
-      alt=""
-    />,
+    <div style={{ display: "flex", width, height }}>
+      <div
+        style={{
+          display: "flex",
+          position: "absolute",
+          left: -across * SCALE,
+          top: -strip.top * SCALE,
+          width: BOW_WIDTH * SCALE,
+          height: BOW_HEIGHT * SCALE,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: ((BOW_WIDTH - RIBBON) / 2) * SCALE,
+            top: 0,
+            width: RIBBON * SCALE,
+            height: BOW_HEIGHT * SCALE,
+            background: ribbon,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: RIBBON_ACROSS_TOP * SCALE,
+            width: BOW_WIDTH * SCALE,
+            height: RIBBON * SCALE,
+            background: ribbon,
+          }}
+        />
+        <Bow
+          ribbon={ribbon}
+          scale={SCALE}
+          style={{ position: "absolute", left: 0, top: 0 }}
+        />
+      </div>
+    </div>,
     {
       width,
       height,

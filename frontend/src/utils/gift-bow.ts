@@ -1,8 +1,12 @@
+import type { CSSProperties } from "react";
+
 /*
- * The bow on a gift's wrapped box: a drawing in the ribbon's colour, a
- * shade darker, with the crossing ribbons it sits on. The page shows it as
- * it is; emails, which don't show SVG, get it as PNG strips
- * (/api/gift/bow/<colour>/<strip>).
+ * The bow on a gift's wrapped box, drawn in HTML: plain boxes with rounded
+ * corners, borders and turns, all in one colour, a shade darker than the
+ * ribbon. Two teardrop loops, open so the ribbon and the paper show
+ * through, a knot, and two curving tails with notched ends. The page shows
+ * it as it is (Bow.tsx); emails, which can't, get it as PNG strips of the
+ * same drawing (/api/gift/bow/<colour>/<strip>).
  *
  * Its measures are the backend's (utils/gift-email.ts), where the email
  * lays the box out around it: change one, change the other.
@@ -10,23 +14,26 @@
 
 /** The picture's size, in pixels */
 export const BOW_WIDTH = 168;
-export const BOW_HEIGHT = 144;
+export const BOW_HEIGHT = 168;
 /** The ribbons' width, and where the one across runs, from the top */
 export const RIBBON = 24;
-export const RIBBON_ACROSS_TOP = 48;
+export const RIBBON_ACROSS_TOP = 72;
 
 /**
  * The strips an email shows the bow in, one row of the paper's pattern high
  * each, and only as wide as the bow is in that row: the pattern, which is
- * text, runs up to it on either side. Measured from the drawing; the top
- * row of the picture has only the ribbon in it, which the email draws.
+ * text, runs up to it on either side. Measured from the drawing: a tail's
+ * end may reach past the picture's sides, so a strip can be wider than it.
+ * The top row of the picture has only the ribbon in it, which the email
+ * draws.
  */
 export const BOW_STRIPS = [
-  { top: 24, width: 152 },
-  { top: 48, width: 152 },
-  { top: 72, width: 120 },
-  { top: 96, width: 58 },
-  { top: 120, width: 78 },
+  { top: 24, width: 150 },
+  { top: 48, width: 158 },
+  { top: 72, width: 158 },
+  { top: 96, width: 166 },
+  { top: 120, width: 176 },
+  { top: 144, width: 138 },
 ];
 export const BOW_STRIP_HEIGHT = 24;
 
@@ -44,47 +51,224 @@ function mix(colour: string, other: string, amount: number): string {
     .join("")}`;
 }
 
-/** One side's loop and tail, drawn on the left, mirrored for the right. */
-function side(main: string, tail: string, shade: string, light: string) {
-  return [
-    `<path d="M80 66 C74 86 62 108 46 140 L56 134 L62 143 C76 114 86 90 92 68 Z" fill="${tail}"/>`,
-    `<path d="M84 60 C64 20 14 12 10 46 C6 82 62 84 84 60 Z" fill="${main}"/>`,
-    `<path d="M84 60 C70 42 38 32 26 44 C40 52 66 58 84 60 Z" fill="${shade}"/>`,
-    `<path d="M22 38 C32 29 48 28 60 34" stroke="${light}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
-  ].join("");
+/**
+ * How much darker than the ribbon the bow is, so it doesn't blend in: this
+ * much of the way to black.
+ */
+const SHADE = 0.15;
+
+/** The bow's colour: the ribbon's, a shade darker */
+export function bowColour(ribbon: string): string {
+  return mix(ribbon, "#000000", SHADE);
+}
+
+/** How thick the loops are, in pixels */
+const LOOP = 11;
+/** How wide the tails are at the knot and at their ends: they widen evenly */
+const TAIL_AT_KNOT = 11;
+const TAIL_AT_END = RIBBON;
+/** The knot's height; it's 2 pixels wider than that */
+const KNOT = 20;
+
+/**
+ * The loops, from the knot (84, 84): which way each points, in degrees
+ * from pointing right, how long it is, and the side of the square box it's
+ * drawn from.
+ */
+const LOOPS = [
+  { angle: 190, length: 80, size: 44.4 },
+  { angle: -28, length: 84, size: 40.4 },
+];
+
+/**
+ * The tails: where each leaves the knot, which way it heads, in degrees
+ * from pointing right, and its bends, each turning it so many degrees
+ * (clockwise when more than 0) round a curve of this radius.
+ */
+const TAILS = [
+  {
+    from: [79, 88],
+    heading: 104,
+    bends: [
+      { turn: 22, radius: 128 },
+      { turn: 30, radius: 60 },
+    ],
+  },
+  {
+    from: [89, 88],
+    heading: 40,
+    bends: [
+      { turn: -36, radius: 60 },
+      { turn: 56, radius: 36 },
+    ],
+  },
+];
+
+/** How far past the bow's box a tail may reach, in pixels */
+const ROOM = 24;
+/** A tail's notched end: how long, and how deep the V, of its length */
+const END_LENGTH = 15;
+const NOTCH = 0.42;
+
+/**
+ * A shape of the bow: a box's style.
+ *
+ * The emails' pictures are drawn by a tool that cuts a box's fill but not
+ * its edge, turns things only from their top left corner, and can't both
+ * turn and cut the same box: the shapes keep to what it can do.
+ */
+export interface BowShape {
+  style: CSSProperties;
+}
+
+/** Where every shape's style starts */
+const BOX: CSSProperties = {
+  position: "absolute",
+  display: "flex",
+  boxSizing: "border-box",
+  transformOrigin: "top left",
+};
+
+/** Points as CSS's polygon(): [x, y, x, y, ...], in pixels */
+function polygon(points: number[]): string {
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const pairs = [];
+  for (let i = 0; i < points.length; i += 2) {
+    pairs.push(`${round(points[i] ?? 0)}px ${round(points[i + 1] ?? 0)}px`);
+  }
+  return `polygon(${pairs.join(", ")})`;
+}
+
+/** A step of `length` heading `angle` degrees: [x, y] */
+const toward = (angle: number, length: number) => [
+  length * Math.cos((angle * Math.PI) / 180),
+  length * Math.sin((angle * Math.PI) / 180),
+];
+
+/** How far apart the points down a tail's middle are, about, in pixels */
+const STEP = 2;
+
+/**
+ * Points down a tail's middle, from the knot, each with which way the tail
+ * heads there and how far along it is.
+ */
+function tailMiddle(
+  from: number[],
+  heading: number,
+  bends: { turn: number; radius: number }[],
+) {
+  let [x = 0, y = 0] = from;
+  let angle = heading;
+  let along = 0;
+  const points = [{ x, y, angle, along }];
+  for (const { turn, radius } of bends) {
+    // The bend's middle is to the tail's side
+    const side = turn > 0 ? 90 : -90;
+    const [dx = 0, dy = 0] = toward(angle + side, radius);
+    const [cx, cy] = [x + dx, y + dy];
+    const length = (Math.abs(turn) * Math.PI * radius) / 180;
+    const count = Math.max(1, Math.round(length / STEP));
+    const start = angle;
+    for (let i = 1; i <= count; i++) {
+      angle = start + (turn * i) / count;
+      const [ex = 0, ey = 0] = toward(angle - side, radius);
+      [x, y] = [cx + ex, cy + ey];
+      points.push({ x, y, angle, along: along + (length * i) / count });
+    }
+    along += length;
+  }
+  return points;
 }
 
 /**
- * The bow's picture as SVG, for a ribbon of this colour ("#rrggbb"): all of
- * it, or one of its strips (BOW_STRIPS).
+ * The bow's shapes for this ribbon ("#rrggbb"), in a box BOW_WIDTH ×
+ * BOW_HEIGHT, the last on top; drawn `scale` times as big, for sharp
+ * pictures.
  */
-export function bowSvg(
-  ribbon: string,
-  strip?: { top: number; width: number },
-): string {
-  const main = mix(ribbon, "#000000", 0.12);
-  const tail = mix(ribbon, "#000000", 0.2);
-  const shade = mix(ribbon, "#000000", 0.38);
-  const light = mix(ribbon, "#ffffff", 0.3);
-  const loopAndTail = side(main, tail, shade, light);
-  return [
-    strip
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="${strip.width}" height="${BOW_STRIP_HEIGHT}" viewBox="${(BOW_WIDTH - strip.width) / 2} ${strip.top} ${strip.width} ${BOW_STRIP_HEIGHT}">`
-      : `<svg xmlns="http://www.w3.org/2000/svg" width="${BOW_WIDTH}" height="${BOW_HEIGHT}" viewBox="0 0 ${BOW_WIDTH} ${BOW_HEIGHT}">`,
-    // The ribbons it sits on, which go on into the box's own
-    `<rect x="${(BOW_WIDTH - RIBBON) / 2}" y="0" width="${RIBBON}" height="${BOW_HEIGHT}" fill="${ribbon}"/>`,
-    `<rect x="0" y="${RIBBON_ACROSS_TOP}" width="${BOW_WIDTH}" height="${RIBBON}" fill="${ribbon}"/>`,
-    loopAndTail,
-    `<g transform="translate(${BOW_WIDTH} 0) scale(-1 1)">${loopAndTail}</g>`,
-    `<rect x="72" y="48" width="24" height="24" rx="8" fill="${main}" stroke="${shade}" stroke-width="2.5"/>`,
-    "</svg>",
-  ].join("");
-}
+export function bowShapes(ribbon: string, scale = 1): BowShape[] {
+  const colour = bowColour(ribbon);
+  const px = (value: number) => value * scale;
+  const shapes: BowShape[] = [];
 
-/** The same, as an address an <img> can show. */
-export function bowDataUrl(
-  ribbon: string,
-  strip?: { top: number; width: number },
-): string {
-  return `data:image/svg+xml;utf8,${encodeURIComponent(bowSvg(ribbon, strip))}`;
+  // The tails, each one box cut to its outline: down its middle, along
+  // its bends, it widens evenly from the knot to its end, which goes on a
+  // little further, still widening, with a V cut in it
+  for (const { from, heading, bends } of TAILS) {
+    const middle = tailMiddle(from, heading, bends);
+    const last = middle[middle.length - 1];
+    if (!last) continue;
+    const total = last.along;
+    const widen = (TAIL_AT_END - TAIL_AT_KNOT) / total;
+    const width = (along: number) => TAIL_AT_KNOT + widen * along;
+    // Each side of the middle, at a point, heading `angle`
+    const edge = (x: number, y: number, angle: number, half: number) => {
+      const [sx = 0, sy = 0] = toward(angle + 90, half);
+      return { left: [x + sx, y + sy], right: [x - sx, y - sy] };
+    };
+    const sides = middle.map(({ x, y, angle, along }) =>
+      edge(x, y, angle, width(along) / 2),
+    );
+    const [fx = 0, fy = 0] = toward(last.angle, END_LENGTH);
+    const tip = edge(
+      last.x + fx,
+      last.y + fy,
+      last.angle,
+      width(total + END_LENGTH) / 2,
+    );
+    const [nx = 0, ny = 0] = toward(last.angle, END_LENGTH * (1 - NOTCH));
+    const outline = [
+      ...sides.flatMap(({ left }) => left),
+      ...tip.left,
+      last.x + nx,
+      last.y + ny,
+      ...tip.right,
+      ...sides.toReversed().flatMap(({ right }) => right),
+    ];
+    // In a box a little bigger than the bow's, so a tail's end isn't cut
+    // off at its edge
+    shapes.push({
+      style: {
+        ...BOX,
+        left: px(-ROOM),
+        top: px(-ROOM),
+        width: px(BOW_WIDTH + 2 * ROOM),
+        height: px(BOW_HEIGHT + 2 * ROOM),
+        background: colour,
+        clipPath: polygon(outline.map((value) => px(value + ROOM))),
+      },
+    });
+  }
+
+  // The loops: teardrop rings, their points at the knot, stretched along
+  // their length
+  for (const { angle, length, size } of LOOPS) {
+    // A teardrop from a square box is this many times its side long
+    const stretch = length / (size * (0.5 + Math.SQRT1_2));
+    shapes.push({
+      style: {
+        ...BOX,
+        left: px(84),
+        top: px(84),
+        width: px(size),
+        height: px(size),
+        border: `${px(LOOP)}px solid ${colour}`,
+        borderRadius: "0 50% 50% 50%",
+        transform: `rotate(${angle}deg) scale(${stretch}, 1) rotate(-45deg)`,
+      },
+    });
+  }
+
+  // The knot, over where they all meet
+  shapes.push({
+    style: {
+      ...BOX,
+      left: px(84 - (KNOT + 2) / 2),
+      top: px(84 - KNOT / 2),
+      width: px(KNOT + 2),
+      height: px(KNOT),
+      background: colour,
+      borderRadius: "45%",
+    },
+  });
+  return shapes;
 }
