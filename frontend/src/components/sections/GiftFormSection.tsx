@@ -1,6 +1,6 @@
 import { GiftSection } from "../lazy";
 import { findGiftFormSection } from "@/utils/cms";
-import { giftsSetUp } from "@/utils/gift";
+import { giftSettings } from "@/utils/gift";
 import { LOCALES, localeOf, type Locale } from "@/utils/locale";
 import type {
   StrapiDonationSection,
@@ -27,7 +27,7 @@ export default async function GiftFormSection({
   };
   if (!section.gift) return null;
   // Not a form whose every gift would be refused at its last step
-  if (!giftsSetUp(global)) {
+  if (!giftSettings(global)) {
     console.error(
       "The gift form isn't shown: the site's settings don't have all a gift needs",
     );

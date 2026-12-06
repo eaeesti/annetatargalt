@@ -18,8 +18,7 @@ const DEBOUNCE_MS = 300;
  */
 export interface PreviewRequest {
   gift: Record<string, unknown>;
-  /** In cents */
-  amount: number;
+  /** The split, for an email that shows it: the amount has its place marked */
   amounts: { organizationInternalId: string; amount: number }[];
 }
 
