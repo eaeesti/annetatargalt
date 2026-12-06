@@ -8,9 +8,14 @@ import { BANKS, createRecurringPaymentLink } from "../../../../utils/banks";
 import { oneOf } from "../../../../utils/narrow";
 import { normalAddress } from "../../../../utils/address";
 import montonio from "../../../../utils/montonio";
-import { formatAmount, withCurrency } from "../../../../utils/money";
-import { toLocale, type Locale } from "../../../../utils/locale";
-import { findEmailConfig, inLocale, sendEmail } from "../../../../emails";
+import { formatAmount } from "../../../../utils/money";
+import { toLocale } from "../../../../utils/locale";
+import {
+  emailSummary,
+  findEmailConfig,
+  inLocale,
+  sendEmail,
+} from "../../../../emails";
 import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
 import type { GiftInput } from "../../../../utils/gift";
@@ -74,20 +79,6 @@ function sameAddress(a: string | null, b: string | null | undefined): boolean {
 }
 
 // ─── Email Helpers ───────────────────────────────────────────────────────────
-
-/** "Organization: 25€", one line per organization, for the emails. */
-function emailSummary(
-  rows: { organization: { title?: string | null } | null; amount: number }[],
-  currency: string | null | undefined,
-  locale: Locale,
-): string {
-  return rows
-    .map(({ organization, amount }) => {
-      const formatted = formatAmount(amount / 100, locale);
-      return `${organization?.title}: ${withCurrency(formatted, currency, locale)}`;
-    })
-    .join("\n");
-}
 
 /**
  * An organization as the site shows it, for what a donor reads. One taken off
@@ -388,8 +379,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     customReturnUrl?: string,
     externalDonation?: boolean,
   ) {
-    // A gift's split, when the recipient chooses, is the default one until
-    // they do: the form's is left out.
+    // A gift whose recipient chooses has the donor's own split until they
+    // do, or the default one when the donor gave none (GiftService.prepare).
     const gift =
       donation.gift === undefined || externalDonation
         ? null
@@ -523,8 +514,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       comment: donation.comment,
       externalDonation: externalDonation || false,
       locale: toLocale(donation.locale),
-      // A "yes" counts when the donation is paid (the confirm handler); a
-      // "no" has counted already.
+      // A "yes" counts when the donation is paid (the confirm handler). A
+      // "no" unsubscribes nobody: only a new donor starts without it.
       newsletter: donation.newsletter ?? null,
     });
 
@@ -573,7 +564,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       companyCode: donation.companyCode,
       comment: donation.comment,
       locale: toLocale(donation.locale),
-      // A "yes", waiting for the first payment; a "no" has counted already.
+      // A "yes", waiting for the first payment; a "no" unsubscribes nobody.
       newsletter: donation.newsletter === true ? true : null,
     });
 

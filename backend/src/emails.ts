@@ -11,6 +11,7 @@ import {
 import type { EmailKind } from "./utils/email-campaign";
 import type { UnsubscribeKind } from "./utils/email-preferences";
 import { DEFAULT_LOCALE, type Locale } from "./utils/locale";
+import { formatAmount, withCurrency } from "./utils/money";
 import { isRecord } from "./utils/narrow";
 
 /**
@@ -74,20 +75,45 @@ export function emailPreferencesUrl(
   return `${preferencesPageUrl(locale)}#${new URLSearchParams({ token })}`;
 }
 
-/** The logo at the top of every email, from the site's navbar. */
-async function findLogo(strapi: Core.Strapi, locale: Locale) {
-  const global = await inLocale(locale, (l) =>
-    strapi.documents("api::global.global").findFirst({
-      locale: l,
-      populate: { navbar: { populate: { logo: { populate: ["file"] } } } },
-    }),
-  );
+/** The logo at the top of every email: the site's navbar's, in its settings. */
+export function logoOf(
+  global: {
+    navbar?: {
+      logo?: { alt?: string | null; file?: { url?: string } | null } | null;
+    } | null;
+  } | null,
+): { url: string; alt: string } | null {
   const logo = global?.navbar?.logo;
   const logoUrl = logo?.file?.url;
   return logoUrl ? { url: logoUrl, alt: logo?.alt ?? "" } : null;
 }
 
+async function findLogo(strapi: Core.Strapi, locale: Locale) {
+  return logoOf(
+    await inLocale(locale, (l) =>
+      strapi.documents("api::global.global").findFirst({
+        locale: l,
+        populate: { navbar: { populate: { logo: { populate: ["file"] } } } },
+      }),
+    ),
+  );
+}
+
 type Logo = Awaited<ReturnType<typeof findLogo>>;
+
+/** "Organization: 25€", one line per organization, for the emails. */
+export function emailSummary(
+  rows: { organization: { title?: string | null } | null; amount: number }[],
+  currency: string | null | undefined,
+  locale: Locale,
+): string {
+  return rows
+    .map(({ organization, amount }) => {
+      const formatted = formatAmount(amount / 100, locale);
+      return `${organization?.title}: ${withCurrency(formatted, currency, locale)}`;
+    })
+    .join("\n");
+}
 
 interface FrameTexts {
   senderName?: string | null;

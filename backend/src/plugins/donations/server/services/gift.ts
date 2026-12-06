@@ -10,9 +10,11 @@ import { donationsRepository } from "../../../../db/repositories";
 import type { Gift } from "../../../../db/schema";
 import {
   emailSender,
+  emailSummary,
   emailTokenSecret,
   findEmailConfig,
   inLocale,
+  logoOf,
   sendEmail,
   sendFailure,
   teamAddresses,
@@ -49,7 +51,6 @@ import {
   textIntoParagraphs,
   withoutEmailAddresses,
 } from "../../../../utils/string";
-import { emailImageUrl } from "../../../../utils/email-layout";
 import { TIME_ZONE, estonianHour } from "../../../../utils/estonian-time";
 
 /** How long a recipient has to choose when the settings don't say. */
@@ -111,10 +112,14 @@ function textOf<T>(
   return typeof fallback === "string" ? fallback : null;
 }
 
-/** Whether the mail server surely didn't take an email, and may later. */
+/**
+ * Whether an email that wasn't sent may go on a later try: unless the mail
+ * server refused its address. One that may have gone already is tried
+ * again too, as the campaigns' emails aren't: a recipient who gets a gift
+ * twice is better off than one who never hears of it.
+ */
 function mayGoLater(error: unknown): boolean {
-  const failure = sendFailure(error);
-  return failure === "notTaken" || failure === "deferred";
+  return sendFailure(error) !== "refused";
 }
 
 /**
@@ -280,7 +285,6 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const field = (name: keyof typeof emailConfig) =>
       textOf(emailConfig, estonian, name);
     const global = await readGlobal(locale);
-    const logoFile = global?.navbar?.logo?.file?.url;
     const values = {
       recipientName: gift.recipientName,
       donorName: gift.senderName,
@@ -308,9 +312,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       locale,
       wrapper,
       bowUrl: bowUrl(wrapper),
-      logo: logoFile
-        ? { url: emailImageUrl(logoFile), alt: global?.navbar?.logo?.alt ?? "" }
-        : null,
+      logo: logoOf(global),
       footer: emailConfig.footerText?.trim() || null,
       heading: text(field("giftHeading")),
       paragraphs: [
@@ -466,13 +468,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   /**
    * Send a gift's email that this process has taken (claimDue). Whatever
-   * goes wrong before the mail server has it puts it back for a later go;
-   * the server's answer decides the rest.
+   * goes wrong before the mail server has it puts it back for a later go,
+   * as does any answer from the server but its refusing the address. The
+   * team is told of one that fails for good, unless another process took
+   * it meanwhile, whose to say how it went.
    */
   async function sendClaimed(gift: Gift, now: Date) {
     if (!gift.recipientEmail) {
-      await giftsRepository.markFailed(gift.id, now, "No address");
-      await failed(gift, "No address");
+      if (await giftsRepository.markFailed(gift, now, "No address")) {
+        await failed(gift, "No address");
+      }
       return;
     }
     let ready;
@@ -482,7 +487,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       strapi.log.error(
         `Gift ${gift.id}'s email couldn't be made: ${describe(error)}`,
       );
-      if (await giftsRepository.putBack(gift.id, now, describe(error))) {
+      if (await giftsRepository.putBack(gift, now, describe(error))) {
         await failed(gift, describe(error));
       }
       return;
@@ -492,29 +497,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     } catch (error) {
       const reason = describe(error);
       strapi.log.error(`Gift ${gift.id}'s email wasn't sent: ${reason}`);
-      if (mayGoLater(error)) {
-        if (await giftsRepository.putBack(gift.id, now, reason)) {
-          await failed(gift, reason);
-        }
-      } else if (sendFailure(error) === "maybeTaken") {
-        // It may well have gone. As if it had: if it came, the recipient
-        // can choose, and if not, their time runs out and the gift goes
-        // the default way.
-        await giftsRepository.markSent(gift.id, now, ready.chooseBy);
-      } else {
-        await giftsRepository.markFailed(gift.id, now, reason);
-        await failed(gift, reason);
-      }
+      const failedForGood = mayGoLater(error)
+        ? await giftsRepository.putBack(gift, now, reason)
+        : await giftsRepository.markFailed(gift, now, reason);
+      if (failedForGood) await failed(gift, reason);
       return;
     }
-    await giftsRepository.markSent(gift.id, now, ready.chooseBy);
+    await giftsRepository.markSent(gift, now, ready.chooseBy);
   }
 
   /**
    * Remind a recipient whose time to choose runs out soon, taken to remind
    * (claimReminder): their last email from us, so their address is
    * forgotten after it. One that couldn't be made, or the mail server
-   * didn't take, is tried again a while later, while there's time.
+   * didn't take or may not have, is tried again a while later, while
+   * there's time.
    */
   async function remind(claimed: Gift, now: Date) {
     // As it is now: chosen since it was taken, it needs no reminder
@@ -565,11 +562,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const global = await readGlobal(locale);
     const currency = global?.currency;
     const split = await withTitles(facts.split, locale);
-    const summary = split
-      .map(
-        ({ title, amount }) => `${title}: ${money(amount, currency, locale)}`,
-      )
-      .join("\n");
+    // As the donation's own receipt has it
+    const summary = emailSummary(
+      split.map(({ title, amount }) => ({ organization: { title }, amount })),
+      currency,
+      locale,
+    );
     const lineValues = {
       recipientName: gift.recipientName,
       date: dayOf(gift.sendAt, locale),
@@ -808,17 +806,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * choose in the daytime, and the default split for those whose time ran
      * out. `stopping` says when the process is shutting down: it stops
      * between emails. Each is taken one at a time, so a process that stops
-     * has at most the one it's sending taken (see releaseStale).
+     * has at most the one it's sending taken (see releaseStale), and at the
+     * time it's taken, not when the go began: one taken late in a long go
+     * doesn't look stale to another process, nor wait less to be tried
+     * again.
      */
     async tick(now = new Date(), stopping: () => boolean = () => false) {
       await giftsRepository.releaseStale(now);
-      // Each taken at the time it's taken: one taken late in a long go
-      // doesn't look stale to another process, nor wait less to be tried
-      // again.
-      const takenAt = (taken: number) => (taken === 0 ? now : new Date());
 
       for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
-        const at = takenAt(sent);
+        const at = new Date();
         const gift = await giftsRepository.claimDue(at);
         if (!gift) break;
         await each([gift], "sending", (claimed) => sendClaimed(claimed, at));
@@ -828,7 +825,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const hour = estonianHour(now);
       if (hour >= REMIND_FROM_HOUR && hour < REMIND_UNTIL_HOUR) {
         for (let sent = 0; sent < MAX_SENDS_PER_GO && !stopping(); sent++) {
-          const at = takenAt(sent);
+          const at = new Date();
           const gift = await giftsRepository.claimReminder(
             at,
             REMIND_BEFORE_MS,
@@ -853,7 +850,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         // its donor told, not in the night. An email that doesn't go isn't
         // tried again: the gift is settled all the same.
         for (let told = 0; told < MAX_SENDS_PER_GO && !stopping(); told++) {
-          const gift = await giftsRepository.settleExpired(takenAt(told));
+          const gift = await giftsRepository.settleExpired(new Date());
           if (!gift) break;
           await each([gift], "telling its donor", (settled) =>
             emailDonor(settled, "Defaulted"),
@@ -976,19 +973,25 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       return { html };
     },
 
-    /** The calls to make, for the admin panel. */
+    /**
+     * The calls to make, for the admin panel: the organizations named in
+     * each call's language, as the caller reads them out.
+     */
     async callsToMake() {
       const calls = await giftsRepository.findCallsToMake();
-      const ids = [
-        ...new Set(
-          calls.flatMap((call) =>
+      const names = new Map<Locale, Map<string, string>>();
+      for (const locale of new Set(
+        calls.map((call) => toLocale(call.locale)),
+      )) {
+        const ids = calls
+          .filter((call) => toLocale(call.locale) === locale)
+          .flatMap((call) =>
             call.donation.organizationDonations.map(
               (od) => od.organizationInternalId,
             ),
-          ),
-        ),
-      ];
-      const names = await titles(ids, "et");
+          );
+        names.set(locale, await titles([...new Set(ids)], locale));
+      }
       return calls.map((call) => ({
         id: call.id,
         day: call.sendAt.toISOString(),
@@ -1007,7 +1010,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           .join(" "),
         split: call.donation.organizationDonations.map((od) => ({
           title:
-            names.get(od.organizationInternalId) ?? od.organizationInternalId,
+            names.get(toLocale(call.locale))?.get(od.organizationInternalId) ??
+            od.organizationInternalId,
           amount: od.amount,
         })),
       }));
