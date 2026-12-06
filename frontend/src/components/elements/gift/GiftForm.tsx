@@ -829,6 +829,25 @@ export default function GiftForm({
 
   const donationStep = (
     <>
+      <AmountChooser
+        amount={donation.amount}
+        setAmount={(amount) =>
+          setDonation((current) => ({ ...current, amount }))
+        }
+        amountText={section.amountText}
+        amountOptions={amountOptions}
+        otherAmountText={section.otherAmountText}
+        otherAmountOptionText={section.otherAmountOptionText}
+        currency={global.currency}
+        setValidity={setValidity}
+      />
+      {donation.amount < minimum && texts.minimumAmountText && (
+        <p role="alert" className="-mt-2 text-sm text-red-700">
+          {format(texts.minimumAmountText, {
+            amount: withCurrency(minimum, global.currency, locale),
+          })}
+        </p>
+      )}
       {gift.delivery === "email" && (
         <div className="flex flex-col gap-2">
           <Choice
@@ -853,25 +872,6 @@ export default function GiftForm({
           )}
         </div>
       )}
-      <AmountChooser
-        amount={donation.amount}
-        setAmount={(amount) =>
-          setDonation((current) => ({ ...current, amount }))
-        }
-        amountText={section.amountText}
-        amountOptions={amountOptions}
-        otherAmountText={section.otherAmountText}
-        otherAmountOptionText={section.otherAmountOptionText}
-        currency={global.currency}
-        setValidity={setValidity}
-      />
-      {donation.amount < minimum && texts.minimumAmountText && (
-        <p role="alert" className="-mt-2 text-sm text-red-700">
-          {format(texts.minimumAmountText, {
-            amount: withCurrency(minimum, global.currency, locale),
-          })}
-        </p>
-      )}
       {donorSplit ? (
         <CauseChooser
           causes={causes}
@@ -888,7 +888,7 @@ export default function GiftForm({
         />
       ) : null}
       {/* Where it goes if they don't choose: the site's split, until the
-          donor changes it, and back to it; or the donor's choice after all. */}
+          donor changes it, and back to it. */}
       {chooser === "recipient" && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -903,18 +903,6 @@ export default function GiftForm({
             )}
             {ownFallback ? texts.recommendedSplitText : texts.changeSplitText}
           </button>
-          {texts.chooseMyselfText && (
-            <button
-              type="button"
-              onClick={() => {
-                setOwnFallback(false);
-                update({ chooser: "donor" });
-              }}
-              className={pill}
-            >
-              {texts.chooseMyselfText}
-            </button>
-          )}
         </div>
       )}
     </>
