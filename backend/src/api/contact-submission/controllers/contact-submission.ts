@@ -1,6 +1,10 @@
 import { factories } from "@strapi/strapi";
 import type { Context } from "koa";
-import { emailSender, unsubscribeHeaders } from "../../../emails";
+import {
+  emailSender,
+  teamAddresses,
+  unsubscribeHeaders,
+} from "../../../emails";
 import { DEFAULT_LOCALE } from "../../../utils/locale";
 import {
   FixedWindowLimiter,
@@ -55,11 +59,10 @@ export default factories.createCoreController(
         return ctx.badRequest("Email config not found");
       }
 
-      const recipients = emailConfig.contactFormSubmissionRecipients;
-      if (!recipients) {
+      const recipientEmails = teamAddresses(emailConfig);
+      if (recipientEmails.length === 0) {
         return ctx.badRequest("No recipient emails configured");
       }
-      const recipientEmails = recipients.split(/\r\n|\r|\n/);
 
       // Filled in here rather than by Strapi's sendTemplatedEmail, which
       // inserts values unescaped: the HTML part would carry whatever a

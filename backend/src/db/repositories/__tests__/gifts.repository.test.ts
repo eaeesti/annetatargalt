@@ -218,6 +218,24 @@ describe("GiftsRepository", () => {
       expect((await reload(sent.id)).sendingAt).toEqual(at(-HOUR));
       expect((await giftsRepository.claimDue(NOW))?.id).toBe(stale.id);
     });
+
+    it("puts back a reminder taken long ago and never finished", async () => {
+      const taken = new Date(NOW.getTime() - STALE_CLAIM_MS - MINUTE);
+      const stale = await sentGift(at(DAY), { remindedAt: taken });
+      // Sent: its address was forgotten after it
+      const reminded = await sentGift(at(DAY), {
+        remindedAt: taken,
+        recipientEmail: null,
+      });
+      const recent = await sentGift(at(DAY), { remindedAt: at(-MINUTE) });
+      expect(await giftsRepository.releaseStale(NOW)).toBe(1);
+      expect((await reload(stale.id)).remindedAt).toBeNull();
+      expect((await reload(reminded.id)).remindedAt).toEqual(taken);
+      expect((await reload(recent.id)).remindedAt).toEqual(at(-MINUTE));
+      expect((await giftsRepository.claimReminder(NOW, 2 * DAY))?.id).toBe(
+        stale.id,
+      );
+    });
   });
 
   describe("reminders", () => {
@@ -229,30 +247,32 @@ describe("GiftsRepository", () => {
       await sentGift(at(DAY), { recipientEmail: null });
       await sentGift(at(-MINUTE));
 
-      const reminded = await giftsRepository.claimReminders(NOW, 2 * DAY);
-      expect(reminded.map(({ id }) => id)).toEqual([due.id]);
-      expect(await giftsRepository.claimReminders(NOW, 2 * DAY)).toEqual([]);
+      const reminded = await giftsRepository.claimReminder(NOW, 2 * DAY);
+      expect(reminded).toMatchObject({ id: due.id, remindedAt: NOW });
+      expect(await giftsRepository.claimReminder(NOW, 2 * DAY)).toBeUndefined();
+    });
+
+    it("takes one at a time, the soonest to run out first", async () => {
+      const later = await sentGift(at(DAY + HOUR));
+      const sooner = await sentGift(at(DAY));
+      expect((await giftsRepository.claimReminder(NOW, 2 * DAY))?.id).toBe(
+        sooner.id,
+      );
+      expect((await giftsRepository.claimReminder(NOW, 2 * DAY))?.id).toBe(
+        later.id,
+      );
     });
 
     it("can be taken again if it didn't go, and forgets the addresses once it has", async () => {
       const gift = await sentGift(at(DAY));
-      await giftsRepository.claimReminders(NOW, 2 * DAY);
+      await giftsRepository.claimReminder(NOW, 2 * DAY);
       // Tried again a while later
       await giftsRepository.unclaimReminder(gift.id, at(15 * MINUTE));
-      expect(await giftsRepository.claimReminders(NOW, 2 * DAY)).toEqual([]);
+      expect(await giftsRepository.claimReminder(NOW, 2 * DAY)).toBeUndefined();
       const later = at(15 * MINUTE);
-      expect(
-        (await giftsRepository.claimReminders(later, 2 * DAY)).map(
-          ({ id }) => id,
-        ),
-      ).toEqual([gift.id]);
-      // Or at once, when its process stopped before it
-      await giftsRepository.unclaimReminder(gift.id, null);
-      expect(
-        (await giftsRepository.claimReminders(later, 2 * DAY)).map(
-          ({ id }) => id,
-        ),
-      ).toEqual([gift.id]);
+      expect((await giftsRepository.claimReminder(later, 2 * DAY))?.id).toBe(
+        gift.id,
+      );
       await giftsRepository.forgetAddress(gift.id, NOW);
       expect(await reload(gift.id)).toMatchObject({
         recipientEmail: null,
@@ -263,13 +283,14 @@ describe("GiftsRepository", () => {
   });
 
   describe("settleExpired", () => {
-    it("settles those whose time ran out with the split they have, once", async () => {
+    it("settles those whose time ran out with the split they have, one at a time", async () => {
       const expired = await sentGift(at(-MINUTE));
+      const earlier = await sentGift(at(-HOUR));
       const open = await sentGift(at(MINUTE));
       await createTestGift({ chooser: "donor", sentAt: at(-DAY) });
 
-      const settled = await giftsRepository.settleExpired(NOW);
-      expect(settled.map(({ id }) => id)).toEqual([expired.id]);
+      expect((await giftsRepository.settleExpired(NOW))?.id).toBe(earlier.id);
+      expect((await giftsRepository.settleExpired(NOW))?.id).toBe(expired.id);
       expect(await reload(expired.id)).toMatchObject({
         chosenAt: NOW,
         chosenBy: "default",
@@ -277,24 +298,7 @@ describe("GiftsRepository", () => {
         replyTo: null,
       });
       expect((await reload(open.id)).chosenAt).toBeNull();
-      expect(await giftsRepository.settleExpired(NOW)).toEqual([]);
-    });
-
-    it("can be undone, to be settled again from a later time", async () => {
-      const expired = await sentGift(at(-MINUTE));
-      await giftsRepository.settleExpired(NOW);
-      await giftsRepository.unsettle(expired.id, at(15 * MINUTE));
-      expect(await reload(expired.id)).toMatchObject({
-        chosenAt: null,
-        chosenBy: null,
-      });
-      expect(await giftsRepository.settleExpired(NOW)).toEqual([]);
-      expect(
-        (await giftsRepository.settleExpired(at(15 * MINUTE))).map(
-          ({ id }) => id,
-        ),
-      ).toEqual([expired.id]);
-      expect((await reload(expired.id)).retryAt).toBeNull();
+      expect(await giftsRepository.settleExpired(NOW)).toBeUndefined();
     });
   });
 
@@ -449,14 +453,48 @@ describe("GiftsRepository", () => {
       });
       await call(at(-HOUR), { calledAt: at(-MINUTE) });
 
-      const told = await giftsRepository.claimCallNotices(NOW);
-      expect(told.map(({ id }) => id)).toEqual([today.id]);
-      expect(await giftsRepository.claimCallNotices(NOW)).toEqual([]);
       // Not told after all: told on the next go
-      await giftsRepository.unclaimCallNotices([today.id]);
-      expect(
-        (await giftsRepository.claimCallNotices(NOW)).map(({ id }) => id),
-      ).toEqual([today.id]);
+      const told: number[] = [];
+      await giftsRepository.tellOfCalls(NOW, async (count) => {
+        told.push(count);
+        return false;
+      });
+      expect((await reload(today.id)).notifiedAt).toBeNull();
+      await giftsRepository.tellOfCalls(NOW, async (count) => {
+        told.push(count);
+        return true;
+      });
+      expect((await reload(today.id)).notifiedAt).toEqual(NOW);
+      // And not again
+      await giftsRepository.tellOfCalls(NOW, async (count) => {
+        told.push(count);
+        return true;
+      });
+      expect(told).toEqual([1, 1]);
+    });
+
+    it("leaves the calls to a later go when its process stops while telling", async () => {
+      const today = await call(at(-HOUR));
+      await expect(
+        giftsRepository.tellOfCalls(NOW, async () => {
+          throw new Error("Stopped");
+        }),
+      ).rejects.toThrow("Stopped");
+      expect((await reload(today.id)).notifiedAt).toBeNull();
+    });
+
+    it("isn't told twice by two processes at once", async () => {
+      await call(at(-HOUR));
+      let other: number | undefined;
+      await giftsRepository.tellOfCalls(NOW, async () => {
+        // Another process looks while this one tells
+        await giftsRepository.tellOfCalls(NOW, async (count) => {
+          other = count;
+          return true;
+        });
+        return true;
+      });
+      expect(other).toBeUndefined();
     });
   });
 

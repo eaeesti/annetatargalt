@@ -4,6 +4,7 @@ import {
   daysAfter,
   estonianNow,
   giftDay,
+  giftsSetUp,
   proportionsOfSplit,
   splitByPercent,
   validatePhone,
@@ -59,6 +60,42 @@ describe("splitByPercent", () => {
         { organizationInternalId: "d", percent: 10 },
       ]).map(({ amount }) => amount),
     ).toEqual([233, 233, 233, 78]);
+  });
+
+  it("leaves out a share that comes to nothing, as the backend does", () => {
+    expect(
+      splitByPercent(50, [
+        { organizationInternalId: "a", percent: 99 },
+        { organizationInternalId: "b", percent: 1 },
+      ]),
+    ).toEqual([{ organizationInternalId: "a", amount: 50 }]);
+  });
+});
+
+describe("giftsSetUp", () => {
+  const settings = {
+    giftMinimumAmount: 5,
+    giftChooseDays: 7,
+    giftDefaultSplit: [
+      { id: 1, organizationInternalId: "a", percent: 60 },
+      { id: 2, organizationInternalId: "b", percent: 40 },
+    ],
+  };
+
+  it("is so with the smallest gift, the days and a split adding up to 100", () => {
+    expect(giftsSetUp(settings)).toBe(true);
+  });
+
+  it("isn't without any of them", () => {
+    expect(giftsSetUp({ ...settings, giftMinimumAmount: null })).toBe(false);
+    expect(giftsSetUp({ ...settings, giftChooseDays: 0 })).toBe(false);
+    expect(giftsSetUp({ ...settings, giftDefaultSplit: [] })).toBe(false);
+    expect(
+      giftsSetUp({
+        ...settings,
+        giftDefaultSplit: [{ id: 1, organizationInternalId: "a", percent: 90 }],
+      }),
+    ).toBe(false);
   });
 });
 

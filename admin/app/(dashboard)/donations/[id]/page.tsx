@@ -96,14 +96,19 @@ function donorName(donor: DonationDetail["donor"]): string | null {
 
 /** Where a gift's email or call has got to. */
 function deliveryStatus(gift: GiftDetail, finalized: boolean): string {
-  if (!finalized) return "Waiting for the payment";
-  if (gift.delivery === "call") {
-    return gift.calledAt
-      ? `Called ${formatDateTime(gift.calledAt)}`
-      : `To call on ${formatDate(gift.sendAt)}`;
+  if (gift.delivery === "call" && gift.calledAt) {
+    return `Called ${formatDateTime(gift.calledAt)}`;
   }
   if (gift.failedAt) return `Not sent: failed ${formatDateTime(gift.failedAt)}`;
   if (gift.sentAt) return `Sent ${formatDateTime(gift.sentAt)}`;
+  // Given up on, its details deleted: unpaid for a week, or a call whose
+  // day is long gone
+  if (gift.forgottenAt) {
+    const not = gift.delivery === "call" ? "Not called" : "Not sent";
+    return finalized ? not : `${not}: not paid in time`;
+  }
+  if (!finalized) return "Waiting for the payment";
+  if (gift.delivery === "call") return `To call on ${formatDate(gift.sendAt)}`;
   if (gift.sendingAt) return "Being sent";
   if (gift.retryAt) {
     return `Tried ${gift.attempts}×, again ${formatDateTime(gift.retryAt)}`;
@@ -117,10 +122,12 @@ function choiceStatus(gift: GiftDetail): string {
   if (gift.chosenBy === "recipient" && gift.chosenAt) {
     return `The recipient chose, ${formatDateTime(gift.chosenAt)}`;
   }
+  // Nobody chose: it keeps the split it was given with, the default one or
+  // the donor's own
   if (gift.chosenBy === "default" && gift.chosenAt) {
-    return gift.failedAt
-      ? "The default split: the email failed"
-      : `The default split: the recipient didn't choose by ${formatDateTime(gift.chosenAt)}`;
+    if (gift.failedAt) return "The recipient couldn't choose: the email failed";
+    if (!gift.sentAt) return "The recipient couldn't choose: it wasn't sent";
+    return `The recipient didn't choose by ${formatDateTime(gift.chooseBy ?? gift.chosenAt)}`;
   }
   if (gift.chooseBy) {
     const reminded = gift.remindedAt
