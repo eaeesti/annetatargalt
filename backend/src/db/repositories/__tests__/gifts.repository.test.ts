@@ -91,6 +91,7 @@ describe("GiftsRepository", () => {
         retryAt: at(MINUTE),
       });
       await createTestGift({ sendAt: at(-MINUTE), failedAt: at(-MINUTE) });
+      await createTestGift({ sendAt: at(-MINUTE), forgottenAt: at(-MINUTE) });
       expect(await giftsRepository.claimDue(NOW)).toBeUndefined();
     });
 
@@ -278,6 +279,23 @@ describe("GiftsRepository", () => {
       expect((await reload(open.id)).chosenAt).toBeNull();
       expect(await giftsRepository.settleExpired(NOW)).toEqual([]);
     });
+
+    it("can be undone, to be settled again from a later time", async () => {
+      const expired = await sentGift(at(-MINUTE));
+      await giftsRepository.settleExpired(NOW);
+      await giftsRepository.unsettle(expired.id, at(15 * MINUTE));
+      expect(await reload(expired.id)).toMatchObject({
+        chosenAt: null,
+        chosenBy: null,
+      });
+      expect(await giftsRepository.settleExpired(NOW)).toEqual([]);
+      expect(
+        (await giftsRepository.settleExpired(at(15 * MINUTE))).map(
+          ({ id }) => id,
+        ),
+      ).toEqual([expired.id]);
+      expect((await reload(expired.id)).retryAt).toBeNull();
+    });
   });
 
   describe("forgetUnpaid", () => {
@@ -296,6 +314,7 @@ describe("GiftsRepository", () => {
       });
 
       await giftsRepository.forgetUnpaid(NOW, 7 * DAY);
+      // Given up on: paid later, it's a donation like any other
       expect(await reload(abandoned.id)).toMatchObject({
         recipientName: "",
         senderName: "",
@@ -303,6 +322,9 @@ describe("GiftsRepository", () => {
         recipientPhone: null,
         replyTo: null,
         message: null,
+        forgottenAt: NOW,
+        chosenAt: NOW,
+        chosenBy: "default",
       });
       expect(await reload(recent.id)).toMatchObject({
         recipientName: "Mari",

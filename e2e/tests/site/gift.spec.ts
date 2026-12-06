@@ -378,25 +378,26 @@ test.describe("a gift, every other way", () => {
     // Marked sent once the mail server has it: only then can days pass
     await expect.poll(() => giftField(id, "sent_at")).not.toBe("");
 
-    // Reminders go out only in the daytime, in Tallinn
+    // Reminders go out, and a gift out of time is settled with its donor
+    // told, only in the daytime, in Tallinn
     if (daytimeInTallinn()) {
       chooseByTomorrow(id);
       const reminder = await waitForEmail(friend, TEXT.giftReminderSubject);
       expect(reminder.text).toContain("Choose by");
       // Nothing more goes to them: their address is forgotten
       await expect.poll(() => giftField(id, "recipient_email")).toBe("");
-    }
 
-    outOfTime(id);
-    const defaulted = await waitForEmail(donor, TEXT.giftDefaultedSubject);
-    expect(defaulted.text).toContain(`${ORGS.fund.title}: 18€`);
-    // Its page says where it went, with nothing left to choose
-    await page.goto(linkIn(gift.text, "et"));
-    await page.getByRole("button", { name: "Open button text" }).click();
-    await expect(page.getByText("Settled title")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Choose button text" }),
-    ).toBeHidden();
+      outOfTime(id);
+      const defaulted = await waitForEmail(donor, TEXT.giftDefaultedSubject);
+      expect(defaulted.text).toContain(`${ORGS.fund.title}: 18€`);
+      // Its page says where it went, with nothing left to choose
+      await page.goto(linkIn(gift.text, "et"));
+      await page.getByRole("button", { name: "Open button text" }).click();
+      await expect(page.getByText("Settled title")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Choose button text" }),
+      ).toBeHidden();
+    }
 
     // Two weeks on, its names and message are deleted, and its page too
     doneLongAgo(id);

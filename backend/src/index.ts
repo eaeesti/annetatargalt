@@ -4,7 +4,10 @@ import { BRIDGEABLE_ADMIN_ROLE_CODES } from "./utils/admin-roles";
 import { migrateImageFields, requireImageDescriptions } from "./image-fields";
 import { stopGifts } from "./plugins/donations/server/bootstrap";
 import { guardOrganizationDeletes } from "./api/organization/delete-guard";
-import { requireUsableGiftSplit } from "./api/global/gift-split-guard";
+import {
+  requireSplitOrganizationsKept,
+  requireUsableGiftSplit,
+} from "./api/global/gift-split-guard";
 import {
   apiTokens,
   i18nLocales,
@@ -652,6 +655,7 @@ export default {
     requireImageDescriptions(strapi);
     guardOrganizationDeletes(strapi);
     requireUsableGiftSplit(strapi);
+    requireSplitOrganizationsKept(strapi);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {

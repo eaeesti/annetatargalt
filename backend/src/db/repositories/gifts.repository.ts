@@ -16,6 +16,7 @@ import {
   type Gift,
   type NewGift,
 } from "../schema";
+import { DAY_MS } from "../../utils/gift";
 
 /** How many times an email is tried before it's failed. */
 export const MAX_ATTEMPTS = 5;
@@ -36,9 +37,6 @@ const RETRY_AFTER_MS = [
  * stopped: far longer than the mail server is given.
  */
 export const STALE_CLAIM_MS = 15 * 60 * 1000;
-
-/** A day, for the reminder's wait after the email. */
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Whether a donation is a gift whose recipient hasn't chosen where it goes
@@ -104,7 +102,8 @@ export class GiftsRepository {
         SELECT g.id FROM gifts g JOIN donations d ON d.id = g.donation_id
         WHERE g.delivery = 'email' AND d.finalized = true
           AND g.sending_at IS NULL AND g.sent_at IS NULL
-          AND g.failed_at IS NULL AND g.send_at <= ${utc(now)}
+          AND g.failed_at IS NULL AND g.forgotten_at IS NULL
+          AND g.send_at <= ${utc(now)}
           AND (g.retry_at IS NULL OR g.retry_at <= ${utc(now)})
           ${giftId === undefined ? sql`` : sql`AND g.id = ${giftId}`}
         ORDER BY g.send_at LIMIT 1
@@ -249,35 +248,52 @@ export class GiftsRepository {
 
   /**
    * Settle the gifts whose recipient's time ran out: they keep the default
-   * split, and their address isn't needed any more. Each is returned once.
+   * split, and their address isn't needed any more. Each is returned once,
+   * unless it's put back (unsettle) to tell its donor later.
    */
   async settleExpired(now: Date): Promise<Gift[]> {
     const result = await this.database.execute<{ id: number }>(sql`
       UPDATE gifts SET chosen_at = ${utc(now)}, chosen_by = 'default',
-        recipient_email = NULL, reply_to = NULL, updated_at = ${utc(now)}
+        recipient_email = NULL, reply_to = NULL, retry_at = NULL,
+        updated_at = ${utc(now)}
       WHERE chooser = 'recipient' AND chosen_at IS NULL
         AND choose_by <= ${utc(now)}
+        AND (retry_at IS NULL OR retry_at <= ${utc(now)})
       RETURNING id
     `);
     return this.findMany(ids(result));
   }
 
   /**
+   * A settled gift whose donor couldn't be told where it went, back to be
+   * settled, and its donor told, from `retryAt`.
+   */
+  async unsettle(id: number, retryAt: Date): Promise<void> {
+    await this.database
+      .update(gifts)
+      .set({ chosenAt: null, chosenBy: null, retryAt })
+      .where(and(eq(gifts.id, id), eq(gifts.chosenBy, "default")));
+  }
+
+  /**
    * Delete what's personal in the gifts whose donation is still unpaid
    * `afterMs` after it was made, the names and message too: a payment that
-   * hasn't come by then won't.
+   * hasn't come by then won't, and one that does is a donation like any
+   * other, its gift given up on, and where it goes settled as it is.
    */
   async forgetUnpaid(now: Date, afterMs: number): Promise<void> {
     const before = new Date(now.getTime() - afterMs);
     await this.database.execute(sql`
       UPDATE gifts g SET recipient_email = NULL, recipient_phone = NULL,
         reply_to = NULL, recipient_name = '', sender_name = '', message = NULL,
-        updated_at = ${utc(now)}
+        forgotten_at = ${utc(now)}, updated_at = ${utc(now)},
+        chosen_by = CASE WHEN g.chooser = 'recipient' AND g.chosen_at IS NULL
+          THEN 'default' ELSE g.chosen_by END,
+        chosen_at = CASE WHEN g.chooser = 'recipient' AND g.chosen_at IS NULL
+          THEN ${utc(now)} ELSE g.chosen_at END
       FROM donations d
       WHERE d.id = g.donation_id AND d.finalized = false
-        AND g.created_at < ${utc(before)}
-        AND (g.recipient_email IS NOT NULL OR g.recipient_phone IS NOT NULL
-          OR g.recipient_name <> '' OR g.message IS NOT NULL)
+        AND g.created_at < ${utc(before)} AND g.forgotten_at IS NULL
     `);
   }
 

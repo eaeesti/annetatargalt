@@ -16,12 +16,20 @@ const repo = vi.hoisted(() => ({
   forgetDone: vi.fn(),
   claimCallNotices: vi.fn(),
   unclaimCallNotices: vi.fn(),
+  unsettle: vi.fn(),
   findByDonationId: vi.fn(),
   findById: vi.fn(),
 }));
 const send = vi.hoisted(() => vi.fn());
+const sendEmail = vi.hoisted(() => vi.fn());
+const donors = vi.hoisted(() => ({ findById: vi.fn() }));
+// The email config in Estonian, and in English
 const emailConfig = vi.hoisted(() => {
   const config: { value: Record<string, string> | null } = { value: {} };
+  return config;
+});
+const englishConfig = vi.hoisted(() => {
+  const config: { value: Record<string, string> | null } = { value: null };
   return config;
 });
 
@@ -30,18 +38,21 @@ function resetMocks() {
   vi.clearAllMocks();
   for (const mock of Object.values(repo)) mock.mockReset();
   send.mockReset();
+  sendEmail.mockReset();
+  donors.findById.mockReset();
+  englishConfig.value = null;
 }
 
 vi.mock("../../../../../db/repositories", () => ({
   giftsRepository: repo,
-  donorsRepository: { findById: vi.fn() },
+  donorsRepository: donors,
   donationsRepository: {
     findByIdWithRelations: vi.fn(async (id: number) => ({
       id,
       amount: 3000,
       finalized: true,
       locale: "et",
-      donorId: null,
+      donorId: 5,
       organizationDonations: [{ organizationInternalId: "fund", amount: 3000 }],
     })),
   },
@@ -51,7 +62,9 @@ vi.mock("../../../../../strapi-internals", () => ({
 }));
 vi.mock("../../../../../emails", async (original) => ({
   ...(await original<typeof import("../../../../../emails")>()),
-  findEmailConfig: async () => emailConfig.value,
+  findEmailConfig: async (_strapi: unknown, locale: string) =>
+    locale === "en" ? englishConfig.value : emailConfig.value,
+  sendEmail,
   emailSender: () => "Team <team@example.com>",
   emailTokenSecret: () => "a-secret-for-the-tests",
   unsubscribeHeaders: () => ({}),
@@ -78,7 +91,7 @@ const service = serviceFactory({
       findFirst: async () => GLOBAL,
       findMany: async () => [],
     }),
-    log: { error: vi.fn(), info: vi.fn() },
+    log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
   } as unknown as Core.Strapi,
 });
 
@@ -263,6 +276,7 @@ describe("reminding a recipient", () => {
     repo.claimDue.mockResolvedValue(undefined);
     repo.settleExpired.mockResolvedValue([]);
     repo.claimCallNotices.mockResolvedValue([]);
+    repo.findById.mockResolvedValue(reminded);
     emailConfig.value = {
       contactFormSubmissionRecipients: "team@example.org",
       giftReminderSubject: "Kingitus ootab",
@@ -281,6 +295,14 @@ describe("reminding a recipient", () => {
       }),
     );
     expect(repo.forgetAddress).toHaveBeenCalledWith(7, NOW);
+  });
+
+  it("doesn't remind one who chose since it was taken", async () => {
+    repo.claimReminders.mockResolvedValueOnce([reminded]);
+    repo.findById.mockResolvedValueOnce({ ...reminded, chosenAt: NOW });
+    await service.tick(NOW);
+    expect(send).not.toHaveBeenCalled();
+    expect(repo.forgetAddress).not.toHaveBeenCalled();
   });
 
   it("doesn't remind anyone in the night", async () => {
@@ -436,6 +458,26 @@ describe("telling the team of calls", () => {
     expect(repo.unclaimCallNotices).toHaveBeenCalledWith([7]);
   });
 
+  it("doesn't tell them again when only one of their addresses failed", async () => {
+    emailConfig.value = {
+      contactFormSubmissionRecipients: "team@example.org\nbroken@example.org",
+    };
+    repo.claimCallNotices.mockResolvedValueOnce([call]);
+    send.mockResolvedValueOnce(undefined);
+    send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await service.tick(NOW);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
+  });
+
+  it("doesn't try every minute when there's nobody to tell", async () => {
+    emailConfig.value = { contactFormSubmissionRecipients: "" };
+    repo.claimCallNotices.mockResolvedValueOnce([call]);
+    await service.tick(NOW);
+    expect(send).not.toHaveBeenCalled();
+    expect(repo.unclaimCallNotices).not.toHaveBeenCalled();
+  });
+
   it("doesn't in the night", async () => {
     await service.tick(new Date("2026-12-10T00:00:00.000Z"));
     expect(repo.claimCallNotices).not.toHaveBeenCalled();
@@ -463,5 +505,99 @@ describe("a gift's page", () => {
   it("is none for a token that isn't a gift's", async () => {
     expect(await service.open("7.forged", NOW)).toBeNull();
     expect(repo.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe("a recipient whose time ran out", () => {
+  const expired = { ...GIFT, chooseBy: NOW, recipientEmail: null };
+
+  beforeEach(() => {
+    resetMocks();
+    repo.claimDue.mockResolvedValue(undefined);
+    repo.claimReminders.mockResolvedValue([]);
+    repo.claimCallNotices.mockResolvedValue([]);
+    repo.settleExpired.mockResolvedValue([]);
+    donors.findById.mockResolvedValue({
+      id: 5,
+      email: "jaan@example.org",
+      firstName: "Jaan",
+      lastName: "Juur",
+    });
+    emailConfig.value = {
+      giftDefaultedSubject: "Kingitus läks soovituse järgi",
+      giftDefaultedText: "<%= summary %>",
+    };
+  });
+
+  it("has the gift settled, and its donor told, in the daytime", async () => {
+    repo.settleExpired.mockResolvedValueOnce([expired]);
+    await service.tick(NOW);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(repo.unsettle).not.toHaveBeenCalled();
+  });
+
+  it("is settled again later when the donor's email didn't go", async () => {
+    repo.settleExpired.mockResolvedValueOnce([expired]);
+    sendEmail.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await service.tick(NOW);
+    expect(repo.unsettle).toHaveBeenCalledWith(
+      7,
+      new Date(NOW.getTime() + 15 * 60 * 1000),
+    );
+  });
+
+  it("waits for the morning", async () => {
+    await service.tick(new Date("2026-12-10T00:00:00.000Z"));
+    expect(repo.settleExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe("a gift's payment", () => {
+  beforeEach(() => {
+    resetMocks();
+    emailConfig.value = { contactFormSubmissionRecipients: "team@example.org" };
+  });
+
+  it("after the gift was given up on is a donation like any other, and the team is told", async () => {
+    repo.findByDonationId.mockResolvedValueOnce({ ...GIFT, forgottenAt: NOW });
+    expect(await service.afterPaid(70)).toBe(false);
+    expect(repo.claimDue).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "team@example.org",
+        subject: expect.stringContaining("donation #70"),
+      }),
+    );
+  });
+});
+
+describe("a gift's email in a language whose texts aren't written", () => {
+  beforeEach(() => {
+    resetMocks();
+    repo.claimReminders.mockResolvedValue([]);
+    repo.settleExpired.mockResolvedValue([]);
+    repo.claimCallNotices.mockResolvedValue([]);
+    emailConfig.value = {
+      giftSubject: "<%= donorName %> tegi sulle kingituse",
+      giftHeading: "<%= recipientName %>, sulle on kingitus!",
+      giftOpenButton: "Ava kingitus",
+    };
+    englishConfig.value = {
+      giftSubject: "",
+      giftHeading: "Hi <%= recipientName %>!",
+    };
+  });
+
+  it("has the Estonian texts where the English are missing", async () => {
+    await sendOnly({ ...GIFT, locale: "en" });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "Jaan tegi sulle kingituse",
+        html: expect.stringContaining("Ava kingitus"),
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ html: expect.stringContaining("Hi Mari!") }),
+    );
   });
 });

@@ -126,6 +126,14 @@ function firstDay(scheduleDays: number) {
     : daysAfter(today, 1);
 }
 
+interface ChoiceProps<T extends string> {
+  name: string;
+  legend: string | null;
+  options: { value: T; label: string | null }[];
+  value: T;
+  setValue: (value: T) => void;
+}
+
 /** A choice between a few, as radio buttons in a row. */
 function Choice<T extends string>({
   name,
@@ -133,13 +141,7 @@ function Choice<T extends string>({
   options,
   value,
   setValue,
-}: {
-  name: string;
-  legend: string | null;
-  options: { value: T; label: string | null }[];
-  value: T;
-  setValue: (value: T) => void;
-}) {
+}: ChoiceProps<T>) {
   return (
     <fieldset>
       <legend className="text-sm leading-6 font-medium text-slate-900">
@@ -199,6 +201,11 @@ export default function GiftForm({
     () => true,
   );
   const scheduleDays = options?.scheduleDays ?? 31;
+  // Until the backend says (see its utils/gift)
+  const limits = {
+    scheduleDays,
+    callTodayUntilHour: options?.callTodayUntilHour ?? 18,
+  };
 
   const causes = activeCauses(section);
   const supportOrganization = global.tipOrganizationInternalId;
@@ -284,8 +291,7 @@ export default function GiftForm({
     options?.messageMaxLength[gift.delivery] ??
     MESSAGE_MAX_LENGTH[gift.delivery];
   const whenValid =
-    sendNow ||
-    canArrive(gift.delivery, gift.sendDate, gift.sendHour, scheduleDays);
+    sendNow || canArrive(gift.delivery, gift.sendDate, gift.sendHour, limits);
 
   const stageValidity = [
     Boolean(gift.recipientName.trim()) &&
@@ -516,7 +522,7 @@ export default function GiftForm({
     // filled in: back to it, where it says so.
     if (
       !sendNow &&
-      !canArrive(gift.delivery, gift.sendDate, gift.sendHour, scheduleDays)
+      !canArrive(gift.delivery, gift.sendDate, gift.sendHour, limits)
     ) {
       toStep(0);
       return;
@@ -737,7 +743,13 @@ export default function GiftForm({
               id="sendDate"
               type="date"
               value={gift.sendDate}
-              min={estonianNow().date}
+              min={
+                // A call can't be for today once the evening has come
+                gift.delivery === "call" &&
+                estonianNow().hour >= limits.callTodayUntilHour
+                  ? daysAfter(estonianNow().date, 1)
+                  : estonianNow().date
+              }
               max={daysAfter(estonianNow().date, scheduleDays - 1)}
               onChange={(event) => update({ sendDate: event.target.value })}
               className="mt-2 block rounded-md border-0 py-1.5 text-slate-900 shadow-xs ring-1 ring-slate-400 ring-inset focus:ring-2 focus:ring-primary-600 focus:ring-inset sm:text-sm sm:leading-6"

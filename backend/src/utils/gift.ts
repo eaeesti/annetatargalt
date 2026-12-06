@@ -3,7 +3,12 @@
  * recipient hears of it, and how its money is split until they choose.
  */
 import { validateEmail } from "./donation";
-import { estonianDate, estonianMidnight, estonianTime } from "./estonian-time";
+import {
+  estonianDate,
+  estonianHour,
+  estonianMidnight,
+  estonianTime,
+} from "./estonian-time";
 import { GIFT_WRAPPERS } from "./gift-wrappers";
 import { isRecord } from "./narrow";
 import { toLocale, type Locale } from "./locale";
@@ -26,7 +31,13 @@ export const SCHEDULE_DAYS = 31;
 /** How long before the recipient's time runs out they're reminded. */
 export const REMIND_BEFORE_MS = 2 * 24 * 60 * 60 * 1000;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The hour in Estonia from which a call can't be for today any more: the
+ * team, told in the daytime, has to have time to make it.
+ */
+export const CALL_TODAY_UNTIL_HOUR = 18;
 
 /**
  * How long a gift's recipient's address or number is kept while its
@@ -170,10 +181,16 @@ export function giftSendAt(
     sendAt = estonianTime(year, month - 1, day, hour);
     if (sendAt.getTime() <= now.getTime()) return null;
   } else {
-    // A call can be today, but not a day that's over.
+    // A call can be today until the evening, but not a day that's over.
     const today = estonianDate(now);
     const todayStart = estonianMidnight(today.year, today.month, today.day);
     if (midnight.getTime() < todayStart.getTime()) return null;
+    if (
+      midnight.getTime() === todayStart.getTime() &&
+      estonianHour(now) >= CALL_TODAY_UNTIL_HOUR
+    ) {
+      return null;
+    }
   }
   if (sendAt.getTime() > now.getTime() + SCHEDULE_DAYS * DAY_MS) return null;
   return sendAt;

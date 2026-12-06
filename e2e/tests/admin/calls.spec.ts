@@ -1,19 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { donate } from "../../helpers/api.ts";
 import { uniqueEmail, waitForEmail } from "../../helpers/fakes.ts";
-import { daytimeInTallinn } from "../../helpers/tallinn.ts";
+import {
+  callsTodayInTallinn,
+  daytimeInTallinn,
+  tallinnDay,
+} from "../../helpers/tallinn.ts";
 import { TEAM_EMAIL } from "../../stack/config.ts";
-
-/** Today in Tallinn, as the gift form writes a day: "2026-12-24". */
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Tallinn" }).format(
-    new Date(),
-  );
 
 test("a gift by phone is on the list of calls until it's made", async ({
   page,
 }) => {
   const recipient = `Helin ${Date.now()}`;
+  // For today, until it's too late in the day for a call
+  const today = callsTodayInTallinn();
   await donate({
     firstName: "Kalle",
     lastName: "Kõne",
@@ -25,13 +25,13 @@ test("a gift by phone is on the list of calls until it's made", async ({
       senderName: "Kalle",
       recipientPhone: "+372 5123 4567",
       message: "Palju õnne!",
-      sendDate: today(),
+      sendDate: tallinnDay(today ? 0 : 1),
       locale: "et",
     },
   });
 
   // In the daytime, the team is told that its day has come
-  if (daytimeInTallinn()) {
+  if (today && daytimeInTallinn()) {
     const notice = await waitForEmail(TEAM_EMAIL, "Calls to make today");
     expect(notice.text).toContain("Calls page");
     expect(notice.text).not.toContain(recipient);
@@ -41,7 +41,7 @@ test("a gift by phone is on the list of calls until it's made", async ({
   const card = page.locator("div[data-slot='card']", { hasText: recipient });
   await expect(card).toContainText("+37251234567");
   await expect(card).toContainText("Palju õnne!");
-  await expect(card).toContainText("Today");
+  if (today) await expect(card).toContainText("Today");
 
   await card.getByRole("button", { name: "Called" }).click();
   await expect(page.getByText(recipient)).toBeHidden();
