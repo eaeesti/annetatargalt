@@ -13,6 +13,23 @@ export async function clickToOpen(control: Locator, opened: Locator) {
   }).toPass({ timeout: 10_000 });
 }
 
+/**
+ * Fills in a field until the control it enables can be used, for the same
+ * reason. React never hears of a value filled in before it works, nor of the
+ * same value filled in again, so each try clears the field first.
+ */
+export async function fillToEnable(
+  field: Locator,
+  value: string,
+  control: Locator,
+) {
+  await expect(async () => {
+    await field.fill("");
+    await field.fill(value);
+    await expect(control).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+}
+
 /** Clicks a radio button or a checkbox until it's chosen, for the same reason. */
 export async function choose(radio: Locator) {
   await expect(async () => {
