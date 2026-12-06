@@ -114,14 +114,14 @@ test.describe("a gift", () => {
     await g.senderName.fill("Jaan Juur");
     await g.recipientEmail.fill(friend);
     await g.message.fill("Häid pühi!");
-    await choose(g.recipientChooses);
     // The preview is the email the backend makes of it.
     await expect(
       page.frameLocator("iframe").getByText("Mari, a gift for you"),
     ).toBeVisible();
     await g.next.click();
-    // Theirs to choose: until they do, the site's split, which the donor
-    // may change
+    // Who chooses is asked first on the donation's step. Theirs to choose:
+    // until they do, the site's split, which the donor may change
+    await choose(g.recipientChooses);
     await expect(page.getByText("They have 7 days to choose.")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Change split text" }),
@@ -171,8 +171,8 @@ test.describe("a gift", () => {
     await g.recipientName.fill("Mari");
     await g.senderName.fill("Jaan");
     await g.recipientEmail.fill(friend);
-    await choose(g.recipientChooses);
     await g.next.click();
+    await choose(g.recipientChooses);
 
     // The site's split to start from, changed to the climate alone.
     await page.getByRole("button", { name: "Change split text" }).click();
@@ -204,9 +204,9 @@ test.describe("a gift", () => {
     await choose(g.later);
     await g.date.fill(day);
     await g.hour.selectOption("9");
+    await g.next.click();
     // The donor chooses unless they say otherwise.
     await expect(g.donorChooses).toBeChecked();
-    await g.next.click();
     await choose(form(page).choice(CAUSES.health.title));
     await g.next.click();
     await payForGift(page, donor, true);
@@ -229,7 +229,6 @@ test.describe("a gift", () => {
     await g.senderName.fill("Jaan");
     await choose(g.call);
     await expect(g.recipientEmail).toBeHidden();
-    await expect(g.donorChooses).toBeHidden();
     await g.recipientPhone.fill("12");
     await g.recipientPhone.blur();
     await expect(page.getByText("Phone error text")).toBeVisible();
@@ -237,6 +236,10 @@ test.describe("a gift", () => {
     await expect(g.next).toBeEnabled();
     // The preview is what we'll say.
     await expect(page.getByText("Hello Mari, Jaan gave 30€.")).toBeVisible();
+    // Nobody's asked who chooses: the donor does
+    await g.next.click();
+    await expect(form(page).otherAmount).toBeVisible();
+    await expect(g.donorChooses).toBeHidden();
   });
 });
 
@@ -254,8 +257,8 @@ test.describe("a gift, every other way", () => {
     await giftByEmail(page, friend, "Mary", "John");
     await g.message.fill("Merry Christmas!");
     await pickPaper(page, "Hearts on brown paper");
-    await expect(g.donorChooses).toBeChecked();
     await g.next.click();
+    await expect(g.donorChooses).toBeChecked();
     await choose(form(page).choice(CAUSES.climate.enTitle));
     await g.next.click();
     await payForGift(page, donor);
@@ -286,8 +289,8 @@ test.describe("a gift, every other way", () => {
     const g = giftForm(page);
     await giftByEmail(page, friend, "Mary");
     await choose(page.getByRole("radio", { name: "English" }));
-    await choose(g.recipientChooses);
     await g.next.click();
+    await choose(g.recipientChooses);
     await g.next.click();
     await payForGift(page, donor);
     // Its split is only where it goes if they don't choose: the thank-you
@@ -348,8 +351,8 @@ test.describe("a gift, every other way", () => {
     await choose(g.later);
     await g.date.fill(dayAhead(5));
     await g.hour.selectOption("12");
-    await choose(g.recipientChooses);
     await g.next.click();
+    await choose(g.recipientChooses);
     await g.next.click();
     await payForGift(page, donor);
     await waitForEmail(donor, TEXT.giftConfirmationSubject);
@@ -369,8 +372,8 @@ test.describe("a gift, every other way", () => {
     await page.goto("/kingi");
     const g = giftForm(page);
     await giftByEmail(page, friend);
-    await choose(g.recipientChooses);
     await g.next.click();
+    await choose(g.recipientChooses);
     await g.next.click();
     await payForGift(page, donor);
     const gift = await waitForEmail(friend, `${TEXT.giftSubject} Jaan`);

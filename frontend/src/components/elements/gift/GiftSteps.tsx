@@ -1,4 +1,4 @@
-import { CheckIcon } from "@heroicons/react/20/solid";
+import { CheckCircleIcon } from "@heroicons/react/20/solid";
 import { Fragment } from "react";
 import { classes } from "@/utils/react";
 
@@ -11,9 +11,10 @@ interface GiftStepsProps {
 }
 
 /**
- * The form's steps in a row, each a bullet and its name: a tick for one
- * done, which takes the donor back to it, a ring for the one they're on,
- * and a grey ring for those to come, joined by a line.
+ * The form's steps in a row, each a bullet and its name: a ticked circle
+ * for one done, which takes the donor back to it, a dot with a halo for the
+ * one they're on, and a small grey dot for those to come, joined by a line.
+ * Dots, not rings: a ring looks like a radio button to click.
  */
 export default function GiftSteps({
   titles,
@@ -29,19 +30,19 @@ export default function GiftSteps({
           const here = step === current;
           const bullet = (
             <span
-              className={classes(
-                done
-                  ? "bg-primary-600 group-hover:bg-primary-800"
-                  : here
-                    ? "border-2 border-primary-600"
-                    : "border-2 border-slate-300",
-                "relative flex h-5 w-5 flex-none items-center justify-center rounded-full",
-              )}
+              aria-hidden={true}
+              className="relative flex size-5 flex-none items-center justify-center"
             >
-              {done && (
-                <CheckIcon className="h-3.5 w-3.5 text-white" aria-hidden />
+              {done ? (
+                <CheckCircleIcon className="size-full text-primary-600 group-hover:text-primary-800" />
+              ) : here ? (
+                <>
+                  <span className="absolute size-4 rounded-full bg-primary-200" />
+                  <span className="relative block size-2 rounded-full bg-primary-600" />
+                </>
+              ) : (
+                <span className="size-2 rounded-full bg-slate-300" />
               )}
-              {here && <span className="h-2 w-2 rounded-full bg-primary-600" />}
             </span>
           );
           const name = (

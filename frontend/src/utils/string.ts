@@ -56,3 +56,11 @@ export function validateEmail(string: string): boolean {
 export function withoutNote(label: string | null) {
   return label?.replace(/\s*\([^)]*\)\s*$/, "") ?? null;
 }
+
+/**
+ * A field's label as a list of what's still missing names it: without its
+ * note, and without the question mark of one that asks ("Kellelt?").
+ */
+export function listedLabel(label: string) {
+  return (withoutNote(label) ?? label).replace(/\s*\?$/, "");
+}
