@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { donate, idCode } from "../../helpers/api.ts";
 import { uniqueEmail } from "../../helpers/fakes.ts";
+import { fillToEnable } from "../../helpers/page.ts";
 import { DONATION_INFO } from "../../stack/content.ts";
 
 // Both change what counts as transferred and reconciled, which the other's
@@ -145,17 +146,20 @@ test("a bank statement reconciles a bank transfer and records a standing order",
 test("a transfer round takes in the donations of a period", async ({
   page,
 }) => {
+  // A name of this try's own: a try before it left its donation in the list
+  const lastName = `Ülekanne${Date.now().toString().slice(-8)}`;
   const id = await donate({
     firstName: "Tõnis",
-    lastName: "Ülekanne",
+    lastName,
     email: uniqueEmail(),
     amount: 44,
   });
   await page.goto("/transfers/new");
-  await page.getByLabel("From", { exact: true }).fill(today());
-  await page.getByRole("button", { name: "Load donations" }).click();
+  const load = page.getByRole("button", { name: "Load donations" });
+  await fillToEnable(page.getByLabel("From", { exact: true }), today(), load);
+  await load.click();
   await expect(
-    page.getByRole("row").filter({ hasText: "Tõnis Ülekanne" }),
+    page.getByRole("row").filter({ hasText: `Tõnis ${lastName}` }),
   ).toBeVisible();
   await page.getByLabel("Notes (optional)").fill("E2E round");
   await page.getByRole("button", { name: /^Create transfer/ }).click();
