@@ -38,7 +38,7 @@ import {
   type GiftInput,
   type GiftSettings,
 } from "../../../../utils/gift";
-import { giftEmail } from "../../../../utils/gift-email";
+import { BOW_VERSION, giftEmail } from "../../../../utils/gift-email";
 import {
   GIFT_WRAPPERS,
   giftWrapper,
@@ -242,9 +242,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   }
 
   /** Where the bow's pictures are, strip by strip (<address>/<strip>):
-   * the site draws them in the ribbon's colour. */
+   * the site draws them in the ribbon's colour, as its drawing numbered
+   * BOW_VERSION. */
   function bowUrl(wrapper: GiftWrapper): string {
-    return `${process.env.FRONTEND_URL}/api/gift/bow/${wrapper.ribbon.replace("#", "")}`;
+    return `${process.env.FRONTEND_URL}/api/gift/bow/${BOW_VERSION}/${wrapper.ribbon.replace("#", "")}`;
   }
 
   /** The link to a gift's page, in its language; see the site's /api/gift. */

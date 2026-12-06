@@ -83,6 +83,7 @@ vi.mock("../../../../../emails", async (original) => ({
 }));
 
 import serviceFactory from "../gift";
+import { BOW_VERSION } from "../../../../../utils/gift-email";
 import {
   GIFT_WRAPPERS,
   giftWrapper,
@@ -203,9 +204,10 @@ describe("sending a gift's email", () => {
         html: expect.stringContaining(OLD_PAPER.paper),
       }),
     );
+    // Its bow in its ribbon's colour, as the bow is drawn now
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        html: expect.stringContaining("/api/gift/bow/abcdef/0"),
+        html: expect.stringContaining(`/api/gift/bow/${BOW_VERSION}/abcdef/0`),
       }),
     );
   });

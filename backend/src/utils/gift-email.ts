@@ -25,13 +25,20 @@ const ROWS_ABOVE_BOW = 2;
 const ROWS_BELOW_BOW = 2;
 /**
  * The bow, in strips a row high, each only as wide as the bow is in that
- * row, so that the pattern runs up to it on either side: the second goes
+ * row, so that the pattern runs up to it on either side: the third goes
  * along the ribbon across. The site draws them (its /api/gift/bow), and
  * measures them the same (BOW_STRIPS in its utils/gift-bow): change one,
  * change the other.
  */
 const BOW_STRIP_WIDTHS = [150, 158, 158, 166, 176, 138];
 const RIBBON_STRIP = 2;
+/**
+ * Which drawing of the bow the pictures are, in their addresses: browsers
+ * and mail proxies keep a picture for good, so a new drawing needs new
+ * addresses. Raised with the site's (BOW_VERSION in its utils/gift-bow)
+ * whenever the drawing changes.
+ */
+export const BOW_VERSION = 2;
 /**
  * The pattern's grid: each character in a cell this wide, so that where it
  * falls is known to the pixel, whatever the font. Enough cells to fill the
