@@ -25,6 +25,11 @@ export interface GiftWrapper {
 
 export interface GiftOptions {
   wrappers: GiftWrapper[];
+  /**
+   * The colours bows are drawn in ("#rrggbb"): the papers' ribbons, and
+   * those of papers only gifts already made still have, for their emails
+   */
+  ribbons: string[];
   messageMaxLength: Record<GiftDelivery, number>;
   /** How many days ahead a gift can be set to arrive */
   scheduleDays: number;

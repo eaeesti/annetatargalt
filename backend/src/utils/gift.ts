@@ -9,7 +9,7 @@ import {
   estonianMidnight,
   estonianTime,
 } from "./estonian-time";
-import { GIFT_WRAPPERS } from "./gift-wrappers";
+import { GIFT_WRAPPERS, type GiftWrapper } from "./gift-wrappers";
 import { isRecord } from "./narrow";
 import { toLocale, type Locale } from "./locale";
 
@@ -128,7 +128,8 @@ export interface GiftInput {
   recipientEmail: string | null;
   recipientPhone: string | null;
   message: string | null;
-  wrapper: string | null;
+  /** The paper the donor chose, as it is now, for the gift to keep */
+  wrapper: GiftWrapper | null;
   locale: Locale;
   sendAt: Date;
   chooser: GiftChooser;
@@ -281,7 +282,7 @@ export function parseGift(raw: unknown, now: Date): Checked<GiftInput> {
       delivery,
       recipientEmail: email,
       recipientPhone: null,
-      wrapper: wrapper.id,
+      wrapper,
       chooser,
       replyTo: null,
     },

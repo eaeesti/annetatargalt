@@ -14,6 +14,7 @@ import {
 import { relations, sql } from "drizzle-orm";
 import { addressOf } from "../utils/address";
 import type { AudienceFilters, CampaignContent } from "../utils/email-campaign";
+import type { GiftWrapper } from "../utils/gift-wrappers";
 
 // The default for a column's time: now, in UTC, as the app writes and reads
 // every time, whatever time zone the connection writing the row is in.
@@ -237,8 +238,10 @@ export const gifts = pgTable(
     // long as the recipient's own.
     replyTo: varchar("reply_to", { length: 256 }),
     message: text("message"),
-    // The wrapping paper the email has, by its name in utils/gift-wrappers
-    wrapper: varchar("wrapper", { length: 32 }),
+    // The wrapping paper the email has, as it was when the gift was made: a
+    // paper changed or taken out of utils/gift-wrappers since leaves the
+    // gifts made with it as they were
+    wrapper: jsonb("wrapper").$type<GiftWrapper>(),
     // The language they get it in, chosen by the donor
     locale: varchar("locale", { length: 8 }).default("et").notNull(),
     // When the email goes out; for a call, the start of the day of it

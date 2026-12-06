@@ -19,6 +19,7 @@ const repo = vi.hoisted(() => ({
   findByDonationId: vi.fn(),
   findById: vi.fn(),
   findCallsToMake: vi.fn(),
+  findRibbons: vi.fn(),
 }));
 // The organizations Strapi has: none, unless a test says
 const organizations = vi.hoisted(() => vi.fn());
@@ -45,6 +46,7 @@ function resetMocks() {
   vi.setSystemTime(NOW);
   for (const mock of Object.values(repo)) mock.mockReset();
   repo.findStaleEmails.mockResolvedValue([]);
+  repo.findRibbons.mockResolvedValue([]);
   organizations.mockReset();
   organizations.mockResolvedValue([]);
   send.mockReset();
@@ -81,6 +83,11 @@ vi.mock("../../../../../emails", async (original) => ({
 }));
 
 import serviceFactory from "../gift";
+import {
+  GIFT_WRAPPERS,
+  giftWrapper,
+  type GiftWrapper,
+} from "../../../../../utils/gift-wrappers";
 import { signedIdToken } from "../../../../../utils/signed-id";
 
 const GLOBAL = {
@@ -118,7 +125,7 @@ const GIFT: Gift = {
   recipientPhone: null,
   replyTo: "jaan@example.com",
   message: "Häid pühi!",
-  wrapper: "frost",
+  wrapper: giftWrapper("frost"),
   locale: "et",
   sendAt: NOW,
   chooser: "recipient",
@@ -137,6 +144,15 @@ const GIFT: Gift = {
   forgottenAt: null,
   createdAt: NOW,
   updatedAt: NOW,
+};
+
+/** A paper taken out of the papers since, as a gift made with it keeps it. */
+const OLD_PAPER: GiftWrapper = {
+  id: "tinsel",
+  paper: "#123456",
+  pattern: ["*  "],
+  inks: { "*": "#fedcba" },
+  ribbon: "#abcdef",
 };
 
 /** A mail server's refusal, as nodemailer has it. */
@@ -177,6 +193,20 @@ describe("sending a gift's email", () => {
       expect.objectContaining({ id: 7 }),
       NOW,
       new Date("2026-12-17T21:59:59.999Z"),
+    );
+  });
+
+  it("draws the paper the gift was made with, though it's no longer offered", async () => {
+    await sendOnly({ ...GIFT, wrapper: OLD_PAPER });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining(OLD_PAPER.paper),
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        html: expect.stringContaining("/api/gift/bow/abcdef/0"),
+      }),
     );
   });
 
@@ -620,6 +650,29 @@ describe("a gift's page", () => {
   it("is none for a token that isn't a gift's", async () => {
     expect(await service.open("7.forged", NOW)).toBeNull();
     expect(repo.findById).not.toHaveBeenCalled();
+  });
+
+  it("has the paper the gift was made with, though it's no longer offered", async () => {
+    repo.findById.mockResolvedValueOnce({ ...GIFT, wrapper: OLD_PAPER });
+    expect(await service.open(token, NOW)).toMatchObject({
+      wrapper: OLD_PAPER,
+    });
+  });
+});
+
+describe("the gift form's options", () => {
+  beforeEach(() => resetMocks());
+
+  it("have the site draw bows in the colours of papers gifts still have", async () => {
+    repo.findRibbons.mockResolvedValueOnce([
+      giftWrapper("frost").ribbon,
+      OLD_PAPER.ribbon,
+    ]);
+    const { ribbons } = await service.options();
+    expect(ribbons).toEqual([
+      ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
+      OLD_PAPER.ribbon,
+    ]);
   });
 });
 

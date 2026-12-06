@@ -33,10 +33,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   return {
     /**
      * What the form offers and allows: the wrapping papers, which the
-     * recipient's page draws too, and the limits it checks.
+     * recipient's page draws too, and the limits it checks. And the colours
+     * the site draws bows in.
      */
     async options(ctx: Context) {
-      return ctx.send(service().options());
+      try {
+        return ctx.send(await service().options());
+      } catch (error) {
+        strapi.log.error(`The gift options couldn't be read: ${String(error)}`);
+        return ctx.internalServerError("The gift options couldn't be read");
+      }
     },
 
     /** The gift's email as the form has it so far. */

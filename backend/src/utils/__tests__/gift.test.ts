@@ -160,7 +160,8 @@ describe("parseGift", () => {
         recipientEmail: "mari@example.org",
         recipientPhone: null,
         message: "Häid jõule!",
-        wrapper: "frost",
+        // The paper itself, for the gift to keep
+        wrapper: giftWrapper("frost"),
         locale: "en",
         sendAt: NOW,
         chooser: "recipient",
@@ -241,7 +242,7 @@ describe("parseGift, every way a gift can be", () => {
       );
       expect(parsed.ok && parsed.value).toMatchObject({
         delivery: "email",
-        wrapper,
+        wrapper: giftWrapper(wrapper),
         locale,
         chooser,
         recipientPhone: null,

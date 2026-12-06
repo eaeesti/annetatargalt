@@ -23,6 +23,7 @@ import {
   createTestGift,
   createTestOrganizationDonation,
 } from "../../__tests__/test-db-helper";
+import { giftWrapper } from "../../../utils/gift-wrappers";
 
 const NOW = new Date("2026-12-10T10:00:00.000Z");
 const MINUTE = 60 * 1000;
@@ -635,6 +636,27 @@ describe("GiftsRepository", () => {
         });
       }
       expect(await giftsRepository.forgetDone(NOW, 14 * DAY)).toBe(0);
+    });
+  });
+
+  describe("papers", () => {
+    it("keeps the paper a gift was made with, and names each ribbon once", async () => {
+      // A paper taken out of the papers since
+      const old = { ...giftWrapper("frost"), id: "tinsel", ribbon: "#abcdef" };
+      const gift = await createTestGift({ wrapper: old });
+      await createTestGift({ wrapper: giftWrapper("frost") });
+      await createTestGift({ wrapper: giftWrapper("frost") });
+      await createTestGift({
+        delivery: "call",
+        recipientEmail: null,
+        recipientPhone: "+37251234567",
+        wrapper: null,
+        chooser: "donor",
+      });
+      expect((await reload(gift.id)).wrapper).toEqual(old);
+      expect((await giftsRepository.findRibbons()).sort()).toEqual(
+        [giftWrapper("frost").ribbon, old.ribbon].sort(),
+      );
     });
   });
 });

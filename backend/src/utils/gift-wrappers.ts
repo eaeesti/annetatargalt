@@ -3,6 +3,10 @@
  * unwrapped. Plain colours and characters, which every email client shows,
  * and the bow, a picture the site draws in the ribbon's colour. The site
  * gets these from the backend, so both draw the same paper.
+ *
+ * A gift keeps a copy of the paper it's made with (the gifts table's
+ * wrapper), so one here can be changed or taken out without changing the
+ * gifts made with it.
  */
 export interface GiftWrapper {
   id: string;

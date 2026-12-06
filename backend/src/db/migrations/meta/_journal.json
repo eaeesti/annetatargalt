@@ -176,6 +176,13 @@
       "when": 1796551672518,
       "tag": "0024_gift_lifetime",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796596170195,
+      "tag": "0025_gift_wrapper_kept",
+      "breakpoints": true
     }
   ]
 }

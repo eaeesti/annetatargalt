@@ -272,7 +272,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       recipientName: string;
       senderName: string;
       message: string | null;
-      wrapper: string | null;
+      wrapper: GiftWrapper | null;
       locale: Locale;
       chooser: "donor" | "recipient";
       chooseBy: Date | null;
@@ -313,7 +313,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const subject = text(
       field(kind === "gift" ? "giftSubject" : "giftReminderSubject"),
     );
-    const wrapper = giftWrapper(gift.wrapper);
+    const wrapper = gift.wrapper ?? giftWrapper(null);
     const { html, text: plain } = giftEmail({
       locale,
       wrapper,
@@ -708,7 +708,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       message: gift.message,
       amount: facts.donation.amount,
       locale,
-      wrapper: giftWrapper(gift.wrapper),
+      wrapper: gift.wrapper ?? giftWrapper(null),
       chooser: gift.chooser === "recipient" ? "recipient" : "donor",
       choosing,
       chooseBy: gift.chooseBy?.toISOString() ?? null,
@@ -720,10 +720,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   return {
     settings,
 
-    /** What the gift form offers and allows, which it doesn't keep itself. */
-    options() {
+    /**
+     * What the gift form offers and allows, which it doesn't keep itself,
+     * and the colours the site draws bows in: the papers' ribbons, and
+     * those of papers only gifts already made still have, for their emails.
+     */
+    async options() {
+      const ribbons = new Set([
+        ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
+        ...(await giftsRepository.findRibbons()),
+      ]);
       return {
         wrappers: GIFT_WRAPPERS,
+        ribbons: [...ribbons],
         messageMaxLength: MESSAGE_MAX_LENGTH,
         scheduleDays: SCHEDULE_DAYS,
         callTodayUntilHour: CALL_TODAY_UNTIL_HOUR,
@@ -970,7 +979,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           recipientName: marker("recipientName"),
           senderName: marker("senderName"),
           message: marker("message"),
-          wrapper: str(gift.wrapper, 32),
+          wrapper: giftWrapper(str(gift.wrapper, 32)),
           locale: toLocale(gift.locale),
           chooser,
           chooseBy: null,

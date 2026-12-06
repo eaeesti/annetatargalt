@@ -123,6 +123,21 @@ export class GiftsRepository {
   }
 
   /**
+   * The ribbons' colours ("#rrggbb") of the papers gifts have, each once:
+   * one taken out of utils/gift-wrappers since may have a colour no paper
+   * there has.
+   */
+  async findRibbons(): Promise<string[]> {
+    const rows = await this.database
+      .selectDistinct({
+        ribbon: sql<string | null>`${gifts.wrapper} ->> 'ribbon'`,
+      })
+      .from(gifts)
+      .where(isNotNull(gifts.wrapper));
+    return rows.flatMap(({ ribbon }) => (ribbon ? [ribbon] : []));
+  }
+
+  /**
    * Take the gift `next` picks, locking it and passing over those another
    * process has locked, with `changes`. Compared with = and not IN: a
    * subquery after = runs once, where one after IN may run again and pick

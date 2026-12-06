@@ -19,8 +19,9 @@ interface Context {
 const SCALE = 2;
 
 /**
- * The ribbons' colours the papers have ("dc2626"): no other is drawn. Null
- * when the backend can't say, when any is.
+ * The colours bows are drawn in ("dc2626"): the papers' ribbons, and those
+ * of papers only gifts already made still have, whose emails show them. No
+ * other is drawn. Null when the backend can't say, when any is.
  */
 async function ribbons(): Promise<Set<string> | null> {
   try {
@@ -28,9 +29,9 @@ async function ribbons(): Promise<Set<string> | null> {
       next: { revalidate: 3600 },
     });
     if (!response.ok) return null;
-    const { wrappers } = await readStrapiJson<GiftOptions>(response);
+    const { ribbons } = await readStrapiJson<GiftOptions>(response);
     return new Set(
-      wrappers.map(({ ribbon }) => ribbon.replace("#", "").toLowerCase()),
+      ribbons.map((ribbon) => ribbon.replace("#", "").toLowerCase()),
     );
   } catch {
     return null;

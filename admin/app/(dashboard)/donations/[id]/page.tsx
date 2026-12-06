@@ -27,7 +27,8 @@ type GiftDetail = {
   recipientEmail: string | null;
   recipientPhone: string | null;
   message: string | null;
-  wrapper: string | null;
+  /** The paper the email has, a copy the gift keeps */
+  wrapper: { id: string } | null;
   locale: string;
   sendAt: string;
   chooser: string;
