@@ -109,7 +109,7 @@ describe("GiftsRepository", () => {
     it("keeps the addresses while the recipient may still choose", async () => {
       const gift = await createTestGift();
       const chooseBy = at(7 * DAY);
-      await giftsRepository.markSent(gift.id, NOW, chooseBy);
+      await giftsRepository.markSent(gift, NOW, chooseBy);
       expect(await reload(gift.id)).toMatchObject({
         sentAt: NOW,
         chooseBy,
@@ -120,7 +120,7 @@ describe("GiftsRepository", () => {
 
     it("forgets them when the donor chose where it goes", async () => {
       const gift = await createTestGift({ chooser: "donor" });
-      await giftsRepository.markSent(gift.id, NOW, null);
+      await giftsRepository.markSent(gift, NOW, null);
       expect(await reload(gift.id)).toMatchObject({
         sentAt: NOW,
         chooseBy: null,
@@ -136,9 +136,11 @@ describe("GiftsRepository", () => {
       const waits: number[] = [];
       let now = NOW;
       for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
-        expect((await giftsRepository.claimDue(now))?.id).toBe(gift.id);
+        const taken = await giftsRepository.claimDue(now);
+        expect(taken?.id).toBe(gift.id);
+        if (!taken) return;
         expect(
-          await giftsRepository.putBack(gift.id, now, "421 try again later"),
+          await giftsRepository.putBack(taken, now, "421 try again later"),
         ).toBe(false);
         const back = await reload(gift.id);
         expect(back).toMatchObject({
@@ -156,9 +158,11 @@ describe("GiftsRepository", () => {
       }
       expect(waits).toEqual([MINUTE, 15 * MINUTE, HOUR, 4 * HOUR]);
 
-      expect((await giftsRepository.claimDue(now))?.id).toBe(gift.id);
+      const last = await giftsRepository.claimDue(now);
+      expect(last?.id).toBe(gift.id);
+      if (!last) return;
       expect(
-        await giftsRepository.putBack(gift.id, now, "421 try again later"),
+        await giftsRepository.putBack(last, now, "421 try again later"),
       ).toBe(true);
       expect(await reload(gift.id)).toMatchObject({
         attempts: MAX_ATTEMPTS,
@@ -174,7 +178,9 @@ describe("GiftsRepository", () => {
   describe("markFailed", () => {
     it("settles a gift its recipient was to choose for, so it isn't held back", async () => {
       const gift = await createTestGift();
-      await giftsRepository.markFailed(gift.id, NOW, "550 no such user");
+      expect(
+        await giftsRepository.markFailed(gift, NOW, "550 no such user"),
+      ).toBe(true);
       expect(await reload(gift.id)).toMatchObject({
         failedAt: NOW,
         error: "550 no such user",
@@ -188,11 +194,39 @@ describe("GiftsRepository", () => {
 
     it("leaves one the donor chose for as it was chosen", async () => {
       const gift = await createTestGift({ chooser: "donor" });
-      await giftsRepository.markFailed(gift.id, NOW, "550 no such user");
+      await giftsRepository.markFailed(gift, NOW, "550 no such user");
       expect(await reload(gift.id)).toMatchObject({
         failedAt: NOW,
         chosenAt: null,
         chosenBy: null,
+      });
+    });
+  });
+
+  describe("a late answer", () => {
+    it("from a process whose email was taken again changes nothing", async () => {
+      const gift = await createTestGift({ sendAt: at(-HOUR) });
+      // Taken, and stuck long enough to be let go and taken by another
+      const first = await giftsRepository.claimDue(at(-20 * MINUTE));
+      if (!first) throw new Error("Not taken");
+      await giftsRepository.releaseStale(NOW);
+      const second = await giftsRepository.claimDue(NOW);
+      expect(second?.id).toBe(gift.id);
+      if (!second) return;
+      const chooseBy = at(7 * DAY);
+      await giftsRepository.markSent(second, NOW, chooseBy);
+
+      // The first process's send fails after all
+      expect(await giftsRepository.markFailed(first, NOW, "550")).toBe(false);
+      expect(await giftsRepository.putBack(first, NOW, "421")).toBe(false);
+      await giftsRepository.markSent(first, at(MINUTE), null);
+      expect(await reload(gift.id)).toMatchObject({
+        sentAt: NOW,
+        chooseBy,
+        failedAt: null,
+        attempts: 0,
+        chosenAt: null,
+        recipientEmail: "mari@example.com",
       });
     });
   });
@@ -239,7 +273,7 @@ describe("GiftsRepository", () => {
   });
 
   describe("reminders", () => {
-    it("takes those sent a day ago whose time runs out soon, each once", async () => {
+    it("takes those whose email came on an earlier day and whose time runs out soon, each once", async () => {
       const due = await sentGift(at(DAY));
       await sentGift(at(DAY), { sentAt: at(-HOUR) });
       await sentGift(at(5 * DAY));
@@ -249,6 +283,23 @@ describe("GiftsRepository", () => {
 
       const reminded = await giftsRepository.claimReminder(NOW, 2 * DAY);
       expect(reminded).toMatchObject({ id: due.id, remindedAt: NOW });
+      expect(await giftsRepository.claimReminder(NOW, 2 * DAY)).toBeUndefined();
+    });
+
+    it("goes the day after the email, however late that came", async () => {
+      // NOW is 12:00 in Tallinn on 10 December. Sent at 21:30 the evening
+      // before, with a day to choose: until the end of the 10th.
+      const lateYesterday = await sentGift(
+        new Date("2026-12-10T21:59:59.999Z"),
+        { sentAt: new Date("2026-12-09T19:30:00.000Z") },
+      );
+      // Sent at 08:00 today: not today
+      await sentGift(new Date("2026-12-11T21:59:59.999Z"), {
+        sentAt: new Date("2026-12-10T06:00:00.000Z"),
+      });
+      expect((await giftsRepository.claimReminder(NOW, 2 * DAY))?.id).toBe(
+        lateYesterday.id,
+      );
       expect(await giftsRepository.claimReminder(NOW, 2 * DAY)).toBeUndefined();
     });
 
@@ -481,6 +532,18 @@ describe("GiftsRepository", () => {
         }),
       ).rejects.toThrow("Stopped");
       expect((await reload(today.id)).notifiedAt).toBeNull();
+    });
+
+    it("lets the team mark a call made while they're being told of it", async () => {
+      const today = await call(at(-HOUR));
+      await giftsRepository.tellOfCalls(NOW, async () => {
+        expect(await giftsRepository.markCalled(today.id, NOW)).toBe(true);
+        return true;
+      });
+      expect(await reload(today.id)).toMatchObject({
+        calledAt: NOW,
+        notifiedAt: NOW,
+      });
     });
 
     it("isn't told twice by two processes at once", async () => {

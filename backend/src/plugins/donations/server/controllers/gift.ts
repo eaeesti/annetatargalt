@@ -50,11 +50,20 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       }
     },
 
-    /** A gift for its page, with the token from its link in the body. */
+    /**
+     * A gift for its page, with the token from its link in the body. A
+     * failure is the server's, which the page tries again after.
+     */
     async open(ctx: Context) {
       if (!allowed(ctx, opens)) return ctx.send(TOO_MANY, 429);
       const body: unknown = ctx.request.body;
-      const view = await service().open(isRecord(body) ? body.token : null);
+      let view;
+      try {
+        view = await service().open(isRecord(body) ? body.token : null);
+      } catch (error) {
+        strapi.log.error(`A gift couldn't be opened: ${String(error)}`);
+        return ctx.internalServerError("The gift couldn't be opened");
+      }
       if (!view) return ctx.notFound("No such gift");
       // Its names and message were deleted, a while after it was done with
       if (view === "gone") {
@@ -67,10 +76,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async choose(ctx: Context) {
       if (!allowed(ctx, choices)) return ctx.send(TOO_MANY, 429);
       const body: unknown = ctx.request.body;
-      const result = await service().choose(
-        isRecord(body) ? body.token : null,
-        isRecord(body) ? body.amounts : null,
-      );
+      let result;
+      try {
+        result = await service().choose(
+          isRecord(body) ? body.token : null,
+          isRecord(body) ? body.amounts : null,
+        );
+      } catch (error) {
+        strapi.log.error(`A gift's choice failed: ${String(error)}`);
+        return ctx.internalServerError("The choice couldn't be made");
+      }
       if (result === null) return ctx.notFound("No such gift");
       if (result === false) {
         return ctx.badRequest("Where this gift goes can't be chosen");

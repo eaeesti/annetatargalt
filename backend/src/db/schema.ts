@@ -148,8 +148,8 @@ export const donations = pgTable(
     // return to and their emails are all in it.
     locale: varchar("locale", { length: 8 }).default("et").notNull(),
     // Whether the donor asked for the newsletter with this donation; null when
-    // the form didn't ask. A "no" counted when the donation was made; a "yes"
-    // counts when it's paid, so an abandoned payment signs no one up.
+    // the form didn't ask. A "yes" counts when it's paid, so an abandoned
+    // payment signs no one up; a "no" unsubscribes nobody.
     newsletter: boolean("newsletter"),
     // What the payment provider last reported about the payment: "PAID", or
     // one that didn't go through, such as "ABANDONED". Null when it never

@@ -17,7 +17,10 @@ const repo = vi.hoisted(() => ({
   tellOfCalls: vi.fn(),
   findByDonationId: vi.fn(),
   findById: vi.fn(),
+  findCallsToMake: vi.fn(),
 }));
+// The organizations Strapi has: none, unless a test says
+const organizations = vi.hoisted(() => vi.fn());
 const send = vi.hoisted(() => vi.fn());
 const sendEmail = vi.hoisted(() => vi.fn());
 const donors = vi.hoisted(() => ({ findById: vi.fn() }));
@@ -31,10 +34,17 @@ const englishConfig = vi.hoisted(() => {
   return config;
 });
 
-/** Every mock of the repository and the mail server as new. */
+/**
+ * Every mock of the repository and the mail server as new, and the clock at
+ * NOW: what the scheduler takes is stamped with the time it's taken.
+ */
 function resetMocks() {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   for (const mock of Object.values(repo)) mock.mockReset();
+  organizations.mockReset();
+  organizations.mockResolvedValue([]);
   send.mockReset();
   sendEmail.mockReset();
   donors.findById.mockReset();
@@ -87,7 +97,7 @@ const service = serviceFactory({
   strapi: {
     documents: () => ({
       findFirst: async () => GLOBAL,
-      findMany: async () => [],
+      findMany: organizations,
     }),
     log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
   } as unknown as Core.Strapi,
@@ -162,7 +172,7 @@ describe("sending a gift's email", () => {
       }),
     );
     expect(repo.markSent).toHaveBeenCalledWith(
-      7,
+      expect.objectContaining({ id: 7 }),
       NOW,
       new Date("2026-12-17T21:59:59.999Z"),
     );
@@ -170,7 +180,11 @@ describe("sending a gift's email", () => {
 
   it("sends one the donor chose for without a time to choose", async () => {
     await sendOnly({ ...GIFT, chooser: "donor" });
-    expect(repo.markSent).toHaveBeenCalledWith(7, NOW, null);
+    expect(repo.markSent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
+      NOW,
+      null,
+    );
   });
 
   it("tries again later when the server surely didn't take it", async () => {
@@ -178,7 +192,11 @@ describe("sending a gift's email", () => {
       smtpError({ responseCode: 421, response: "421 Try again later" }),
     );
     await sendOnly(GIFT);
-    expect(repo.putBack).toHaveBeenCalledWith(7, NOW, "421 Try again later");
+    expect(repo.putBack).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
+      NOW,
+      "421 Try again later",
+    );
     expect(repo.markSent).not.toHaveBeenCalled();
   });
 
@@ -191,9 +209,10 @@ describe("sending a gift's email", () => {
         response: "550 <mari@example.com>: no such user",
       }),
     );
+    repo.markFailed.mockResolvedValueOnce(true);
     await sendOnly(GIFT);
     expect(repo.markFailed).toHaveBeenCalledWith(
-      7,
+      expect.objectContaining({ id: 7 }),
       NOW,
       "550 <<address>>: no such user",
     );
@@ -229,26 +248,46 @@ describe("sending a gift's email", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("takes one that may have gone as sent", async () => {
+  it("tries again one that may have gone, or failed in a way it can't tell", async () => {
     send.mockRejectedValueOnce(new Error("Connection closed unexpectedly"));
     await sendOnly(GIFT);
-    expect(repo.markSent).toHaveBeenCalledWith(
-      7,
+    expect(repo.putBack).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
       NOW,
-      new Date("2026-12-17T21:59:59.999Z"),
+      "Connection closed unexpectedly",
     );
+    expect(repo.markSent).not.toHaveBeenCalled();
+  });
+
+  it("doesn't tell the team when another process took it meanwhile", async () => {
+    repo.markFailed.mockResolvedValueOnce(false);
+    send.mockRejectedValueOnce(
+      smtpError({ command: "RCPT TO", permanent: true, responseCode: 550 }),
+    );
+    await sendOnly(GIFT);
+    expect(repo.markFailed).toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("puts it back when the email can't be made, as without texts", async () => {
     emailConfig.value = null;
     await sendOnly(GIFT);
     expect(send).not.toHaveBeenCalled();
-    expect(repo.putBack).toHaveBeenCalledWith(7, NOW, "Email config not found");
+    expect(repo.putBack).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
+      NOW,
+      "Email config not found",
+    );
   });
 
   it("fails one without an address, telling the team", async () => {
+    repo.markFailed.mockResolvedValueOnce(true);
     await sendOnly({ ...GIFT, recipientEmail: null });
-    expect(repo.markFailed).toHaveBeenCalledWith(7, NOW, "No address");
+    expect(repo.markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
+      NOW,
+      "No address",
+    );
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: "team@example.org" }),
@@ -262,14 +301,19 @@ describe("sending a gift's email", () => {
     expect(repo.settleExpired).not.toHaveBeenCalled();
   });
 
-  it("takes each at the time it's taken", async () => {
-    repo.claimDue
-      .mockResolvedValueOnce(GIFT)
-      .mockResolvedValueOnce({ ...GIFT, id: 8 })
-      .mockResolvedValue(undefined);
+  it("stamps each with the time it's taken, not when the go began", async () => {
+    const later = new Date(NOW.getTime() + 20 * 60 * 1000);
+    // Sending the first email takes 20 minutes
+    send.mockImplementationOnce(async () => {
+      vi.setSystemTime(later);
+    });
+    repo.claimDue.mockResolvedValueOnce(GIFT).mockResolvedValue(undefined);
     await service.tick(NOW);
-    expect(repo.claimDue.mock.calls[0]?.[0]).toBe(NOW);
-    expect(repo.claimDue.mock.calls[1]?.[0]).not.toBe(NOW);
+    expect(repo.claimDue.mock.calls[0]?.[0]).toEqual(NOW);
+    expect(repo.claimDue.mock.calls[1]?.[0]).toEqual(later);
+    // Not the go's start for the next kind either
+    expect(repo.claimReminder.mock.calls[0]?.[0]).toEqual(later);
+    expect(repo.settleExpired.mock.calls[0]?.[0]).toEqual(later);
   });
 
   it("puts back what a stopped process left first", async () => {
@@ -323,6 +367,17 @@ describe("reminding a recipient", () => {
   it("tries again a while later when the server surely didn't take it", async () => {
     repo.claimReminder.mockResolvedValueOnce(reminded);
     send.mockRejectedValueOnce(smtpError({ responseCode: 421 }));
+    await service.tick(NOW);
+    expect(repo.unclaimReminder).toHaveBeenCalledWith(
+      7,
+      new Date(NOW.getTime() + 15 * 60 * 1000),
+    );
+    expect(repo.forgetAddress).not.toHaveBeenCalled();
+  });
+
+  it("tries again a while later when it can't tell whether it went", async () => {
+    repo.claimReminder.mockResolvedValueOnce(reminded);
+    send.mockRejectedValueOnce(new Error("Connection closed unexpectedly"));
     await service.tick(NOW);
     expect(repo.unclaimReminder).toHaveBeenCalledWith(
       7,
@@ -494,6 +549,39 @@ describe("telling the team of calls", () => {
       new Date("2026-12-10T00:00:00.000Z"),
       14 * 24 * 60 * 60 * 1000,
     );
+  });
+});
+
+describe("the calls to make", () => {
+  beforeEach(() => resetMocks());
+
+  it("name the organizations in each call's language", async () => {
+    organizations.mockImplementation(async ({ locale }: { locale: string }) => [
+      { internalId: "fund", title: locale === "en" ? "The Fund" : "Fond" },
+    ]);
+    const call = (id: number, locale: string) => ({
+      id,
+      sendAt: NOW,
+      recipientName: "Mari",
+      senderName: "Jaan",
+      recipientPhone: "+372 5123 4567",
+      message: null,
+      locale,
+      donation: {
+        id: 70,
+        amount: 3000,
+        donor: null,
+        organizationDonations: [
+          { organizationInternalId: "fund", amount: 3000 },
+        ],
+      },
+    });
+    repo.findCallsToMake.mockResolvedValueOnce([call(1, "et"), call(2, "en")]);
+    const calls = await service.callsToMake();
+    expect(calls.map(({ split }) => split[0]?.title)).toEqual([
+      "Fond",
+      "The Fund",
+    ]);
   });
 });
 

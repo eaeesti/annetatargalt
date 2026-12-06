@@ -9,11 +9,12 @@ import {
   isNull,
   lt,
   lte,
+  or,
   sql,
   type SQL,
   type SQLWrapper,
 } from "drizzle-orm";
-import { db, type Database } from "../client";
+import { db, type Database, type Transaction } from "../client";
 import {
   donations,
   gifts,
@@ -21,7 +22,7 @@ import {
   type Gift,
   type NewGift,
 } from "../schema";
-import { DAY_MS } from "../../utils/gift";
+import { estonianDate, estonianMidnight } from "../../utils/estonian-time";
 
 /** How many times an email is tried before it's failed. */
 export const MAX_ATTEMPTS = 5;
@@ -43,6 +44,16 @@ const RETRY_AFTER_MS = [
  */
 export const STALE_CLAIM_MS = 15 * 60 * 1000;
 
+/** What's personal in a gift, deleted: see forgetUnpaid and forgetDone. */
+const FORGOTTEN = {
+  recipientName: "",
+  senderName: "",
+  message: null,
+  recipientEmail: null,
+  recipientPhone: null,
+  replyTo: null,
+};
+
 /**
  * Whether a donation is a gift whose recipient hasn't chosen where it goes
  * yet: until then, it isn't put on a transfer.
@@ -62,29 +73,35 @@ export function awaitingGiftChoice(donationId: SQLWrapper) {
   );
 }
 
-/**
- * A time for a statement of our own: the UTC the columns hold, written out.
- * A Date itself would go to Postgres in the server's own time zone, which a
- * column without one would take as it is: Tallinn's time, hours off.
- */
-const utc = (time: Date) => sql`${time.toISOString()}::timestamp`;
+/** A gift's email as a process took it to send it (claimDue). */
+export type TakenGift = Pick<Gift, "id" | "sendingAt">;
 
-/** The ids a statement's RETURNING id gave. */
-function ids(result: { rows: { id: number }[] }): number[] {
-  return result.rows.map((row) => Number(row.id));
+/**
+ * The gift as this process took it, not let go and taken by another since
+ * (releaseStale): how its email went is still this process's to say.
+ */
+function stillTaken(gift: TakenGift) {
+  return and(
+    eq(gifts.id, gift.id),
+    gift.sendingAt
+      ? eq(gifts.sendingAt, gift.sendingAt)
+      : isNull(gifts.sendingAt),
+  );
 }
 
 /**
- * Take one gift, as the statement's subquery picks it and locks it, skipping
- * those other processes have locked. Compared with = and not IN: a subquery
- * after = runs once, where one after IN may run again and pick another.
+ * Settles the gifts `which` picks whose recipient was to choose and hasn't:
+ * they keep the split they have, as if their time had run out.
  */
-function takeOne(set: SQL, where: SQL, orderBy: SQL) {
-  return sql`UPDATE gifts SET ${set} WHERE id = (
-    SELECT g.id FROM gifts g JOIN donations d ON d.id = g.donation_id
-    WHERE ${where} ORDER BY ${orderBy} LIMIT 1
-    FOR UPDATE OF g SKIP LOCKED
-  ) RETURNING id`;
+async function settleUnchosen(
+  database: Database | Transaction,
+  which: SQL | undefined,
+  now: Date,
+) {
+  await database
+    .update(gifts)
+    .set({ chosenAt: now, chosenBy: "default" })
+    .where(and(which, eq(gifts.chooser, "recipient"), isNull(gifts.chosenAt)));
 }
 
 export class GiftsRepository {
@@ -106,10 +123,22 @@ export class GiftsRepository {
     });
   }
 
-  /** The gift takeOne took, if any. */
-  private async taken(statement: SQL): Promise<Gift | undefined> {
-    const [id] = ids(await this.database.execute<{ id: number }>(statement));
-    return id === undefined ? undefined : this.findById(id);
+  /**
+   * Take the gift `next` picks, locking it and passing over those another
+   * process has locked, with `changes`. Compared with = and not IN: a
+   * subquery after = runs once, where one after IN may run again and pick
+   * another.
+   */
+  private async take(
+    next: SQLWrapper,
+    changes: Partial<NewGift>,
+  ): Promise<Gift | undefined> {
+    const [taken] = await this.database
+      .update(gifts)
+      .set(changes)
+      .where(eq(gifts.id, next))
+      .returning();
+    return taken;
   }
 
   /**
@@ -122,26 +151,38 @@ export class GiftsRepository {
     now: Date,
     { giftId }: { giftId?: number } = {},
   ): Promise<Gift | undefined> {
-    return this.taken(
-      takeOne(
-        sql`sending_at = ${utc(now)}, updated_at = ${utc(now)}`,
-        sql`g.delivery = 'email' AND d.finalized = true
-          AND g.sending_at IS NULL AND g.sent_at IS NULL
-          AND g.failed_at IS NULL AND g.forgotten_at IS NULL
-          AND g.send_at <= ${utc(now)}
-          AND (g.retry_at IS NULL OR g.retry_at <= ${utc(now)})
-          ${giftId === undefined ? sql`` : sql`AND g.id = ${giftId}`}`,
-        sql`g.send_at`,
-      ),
-    );
+    const next = this.database
+      .select({ id: gifts.id })
+      .from(gifts)
+      .innerJoin(donations, eq(donations.id, gifts.donationId))
+      .where(
+        and(
+          eq(gifts.delivery, "email"),
+          eq(donations.finalized, true),
+          isNull(gifts.sendingAt),
+          isNull(gifts.sentAt),
+          isNull(gifts.failedAt),
+          isNull(gifts.forgottenAt),
+          lte(gifts.sendAt, now),
+          or(isNull(gifts.retryAt), lte(gifts.retryAt, now)),
+          giftId === undefined ? undefined : eq(gifts.id, giftId),
+        ),
+      )
+      .orderBy(asc(gifts.sendAt))
+      .limit(1)
+      .for("update", { of: gifts, skipLocked: true });
+    return this.take(next, { sendingAt: now, updatedAt: now });
   }
 
   /**
-   * An email sent, or one that may have been. The addresses are kept only
-   * while the recipient may still be reminded to choose: `chooseBy` is when
-   * their time runs out.
+   * An email sent. The addresses are kept only while the recipient may still
+   * be reminded to choose: `chooseBy` is when their time runs out.
    */
-  async markSent(id: number, now: Date, chooseBy: Date | null): Promise<void> {
+  async markSent(
+    gift: TakenGift,
+    now: Date,
+    chooseBy: Date | null,
+  ): Promise<void> {
     await this.database
       .update(gifts)
       .set({
@@ -152,7 +193,7 @@ export class GiftsRepository {
         updatedAt: now,
         ...(chooseBy ? {} : { recipientEmail: null, replyTo: null }),
       })
-      .where(eq(gifts.id, id));
+      .where(stillTaken(gift));
   }
 
   /**
@@ -160,17 +201,14 @@ export class GiftsRepository {
    * after a wait that grows with each, or failed after MAX_ATTEMPTS. True
    * when it's failed for good.
    */
-  async putBack(id: number, now: Date, error: string): Promise<boolean> {
-    const [gift] = await this.database
+  async putBack(gift: TakenGift, now: Date, error: string): Promise<boolean> {
+    const [taken] = await this.database
       .select({ attempts: gifts.attempts })
       .from(gifts)
-      .where(eq(gifts.id, id));
-    if (!gift) return false;
-    const attempts = gift.attempts + 1;
-    if (attempts >= MAX_ATTEMPTS) {
-      await this.markFailed(id, now, error);
-      return true;
-    }
+      .where(stillTaken(gift));
+    if (!taken) return false;
+    const attempts = taken.attempts + 1;
+    if (attempts >= MAX_ATTEMPTS) return this.markFailed(gift, now, error);
     const wait = RETRY_AFTER_MS[Math.min(attempts, RETRY_AFTER_MS.length) - 1];
     await this.database
       .update(gifts)
@@ -181,27 +219,39 @@ export class GiftsRepository {
         error: error.slice(0, 1000),
         updatedAt: now,
       })
-      .where(eq(gifts.id, id));
+      .where(stillTaken(gift));
     return false;
   }
 
   /**
-   * An email that won't go out, and why. Its addresses aren't needed any
+   * An email that won't go out, and why: false, and nothing changes, when
+   * another process has taken it since. Its addresses aren't needed any
    * more, and a recipient who never got it can't choose: the gift keeps the
    * split it has, as if their time had run out, and isn't held back from
    * the charities.
    */
-  async markFailed(id: number, now: Date, error: string): Promise<void> {
-    await this.database.execute(sql`
-      UPDATE gifts SET failed_at = ${utc(now)}, error = ${error.slice(0, 1000)},
-        attempts = attempts + 1, recipient_email = NULL, reply_to = NULL,
-        updated_at = ${utc(now)},
-        chosen_by = CASE WHEN chooser = 'recipient' AND chosen_at IS NULL
-          THEN 'default' ELSE chosen_by END,
-        chosen_at = CASE WHEN chooser = 'recipient' AND chosen_at IS NULL
-          THEN ${utc(now)} ELSE chosen_at END
-      WHERE id = ${id}
-    `);
+  async markFailed(
+    gift: TakenGift,
+    now: Date,
+    error: string,
+  ): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [failed] = await tx
+        .update(gifts)
+        .set({
+          failedAt: now,
+          error: error.slice(0, 1000),
+          attempts: sql`${gifts.attempts} + 1`,
+          recipientEmail: null,
+          replyTo: null,
+          updatedAt: now,
+        })
+        .where(stillTaken(gift))
+        .returning({ id: gifts.id });
+      if (!failed) return false;
+      await settleUnchosen(tx, eq(gifts.id, gift.id), now);
+      return true;
+    });
   }
 
   /**
@@ -232,8 +282,8 @@ export class GiftsRepository {
   }
 
   /**
-   * Take a recipient to remind, once: theirs to choose, not chosen, at
-   * least a day after the email, and their time running out within
+   * Take a recipient to remind, once: theirs to choose, not chosen, their
+   * email from an earlier day, and their time running out within
    * `remindBeforeMs`. One at a time, as claimDue. See forgetAddress and
    * unclaimReminder for after.
    */
@@ -241,19 +291,29 @@ export class GiftsRepository {
     now: Date,
     remindBeforeMs: number,
   ): Promise<Gift | undefined> {
-    const until = new Date(now.getTime() + remindBeforeMs);
-    const sentBefore = new Date(now.getTime() - DAY_MS);
-    return this.taken(
-      takeOne(
-        sql`reminded_at = ${utc(now)}, updated_at = ${utc(now)}`,
-        sql`g.chooser = 'recipient' AND g.chosen_at IS NULL
-          AND g.reminded_at IS NULL AND g.recipient_email IS NOT NULL
-          AND (g.retry_at IS NULL OR g.retry_at <= ${utc(now)})
-          AND g.sent_at <= ${utc(sentBefore)}
-          AND g.choose_by > ${utc(now)} AND g.choose_by <= ${utc(until)}`,
-        sql`g.choose_by`,
-      ),
-    );
+    const { year, month, day } = estonianDate(now);
+    const next = this.database
+      .select({ id: gifts.id })
+      .from(gifts)
+      .where(
+        and(
+          eq(gifts.chooser, "recipient"),
+          isNull(gifts.chosenAt),
+          isNull(gifts.remindedAt),
+          isNotNull(gifts.recipientEmail),
+          or(isNull(gifts.retryAt), lte(gifts.retryAt, now)),
+          // Not on the day it came, in Estonia, rather than a day after:
+          // one sent in the evening, with a day to choose, would have no
+          // daytime left for its reminder
+          lt(gifts.sentAt, estonianMidnight(year, month, day)),
+          gt(gifts.chooseBy, now),
+          lte(gifts.chooseBy, new Date(now.getTime() + remindBeforeMs)),
+        ),
+      )
+      .orderBy(asc(gifts.chooseBy))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    return this.take(next, { remindedAt: now, updatedAt: now });
   }
 
   /** A reminder that didn't go out this time, to be taken again from `retryAt`. */
@@ -286,16 +346,27 @@ export class GiftsRepository {
    * any more. One at a time, as claimDue.
    */
   async settleExpired(now: Date): Promise<Gift | undefined> {
-    return this.taken(
-      takeOne(
-        sql`chosen_at = ${utc(now)}, chosen_by = 'default',
-          recipient_email = NULL, reply_to = NULL, retry_at = NULL,
-          updated_at = ${utc(now)}`,
-        sql`g.chooser = 'recipient' AND g.chosen_at IS NULL
-          AND g.choose_by <= ${utc(now)}`,
-        sql`g.choose_by`,
-      ),
-    );
+    const next = this.database
+      .select({ id: gifts.id })
+      .from(gifts)
+      .where(
+        and(
+          eq(gifts.chooser, "recipient"),
+          isNull(gifts.chosenAt),
+          lte(gifts.chooseBy, now),
+        ),
+      )
+      .orderBy(asc(gifts.chooseBy))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    return this.take(next, {
+      chosenAt: now,
+      chosenBy: "default",
+      recipientEmail: null,
+      replyTo: null,
+      retryAt: null,
+      updatedAt: now,
+    });
   }
 
   /**
@@ -305,19 +376,24 @@ export class GiftsRepository {
    * other, its gift given up on, and where it goes settled as it is.
    */
   async forgetUnpaid(now: Date, afterMs: number): Promise<void> {
-    const before = new Date(now.getTime() - afterMs);
-    await this.database.execute(sql`
-      UPDATE gifts g SET recipient_email = NULL, recipient_phone = NULL,
-        reply_to = NULL, recipient_name = '', sender_name = '', message = NULL,
-        forgotten_at = ${utc(now)}, updated_at = ${utc(now)},
-        chosen_by = CASE WHEN g.chooser = 'recipient' AND g.chosen_at IS NULL
-          THEN 'default' ELSE g.chosen_by END,
-        chosen_at = CASE WHEN g.chooser = 'recipient' AND g.chosen_at IS NULL
-          THEN ${utc(now)} ELSE g.chosen_at END
-      FROM donations d
-      WHERE d.id = g.donation_id AND d.finalized = false
-        AND g.created_at < ${utc(before)} AND g.forgotten_at IS NULL
-    `);
+    const unpaid = and(
+      isNull(gifts.forgottenAt),
+      lt(gifts.createdAt, new Date(now.getTime() - afterMs)),
+      inArray(
+        gifts.donationId,
+        this.database
+          .select({ id: donations.id })
+          .from(donations)
+          .where(eq(donations.finalized, false)),
+      ),
+    );
+    await this.database.transaction(async (tx) => {
+      await settleUnchosen(tx, unpaid, now);
+      await tx
+        .update(gifts)
+        .set({ ...FORGOTTEN, forgottenAt: now, updatedAt: now })
+        .where(unpaid);
+    });
   }
 
   /**
@@ -328,35 +404,58 @@ export class GiftsRepository {
    */
   async forgetDone(now: Date, afterMs: number): Promise<number> {
     const before = new Date(now.getTime() - afterMs);
-    const result = await this.database.execute<{ id: number }>(sql`
-      UPDATE gifts SET recipient_name = '', sender_name = '', message = NULL,
-        recipient_email = NULL, recipient_phone = NULL, reply_to = NULL,
-        forgotten_at = ${utc(now)}, updated_at = ${utc(now)}
-      WHERE forgotten_at IS NULL AND (
-        (delivery = 'email' AND chooser = 'recipient'
-          AND chosen_at < ${utc(before)})
-        OR (delivery = 'email' AND chooser = 'donor'
-          AND coalesce(sent_at, failed_at) < ${utc(before)})
-        OR (delivery = 'call'
-          AND coalesce(called_at, send_at) < ${utc(before)})
+    const forgotten = await this.database
+      .update(gifts)
+      .set({ ...FORGOTTEN, forgottenAt: now, updatedAt: now })
+      .where(
+        and(
+          isNull(gifts.forgottenAt),
+          or(
+            and(
+              eq(gifts.delivery, "email"),
+              eq(gifts.chooser, "recipient"),
+              lt(gifts.chosenAt, before),
+            ),
+            and(
+              eq(gifts.delivery, "email"),
+              eq(gifts.chooser, "donor"),
+              or(
+                lt(gifts.sentAt, before),
+                and(isNull(gifts.sentAt), lt(gifts.failedAt, before)),
+              ),
+            ),
+            and(
+              eq(gifts.delivery, "call"),
+              or(
+                lt(gifts.calledAt, before),
+                and(isNull(gifts.calledAt), lt(gifts.sendAt, before)),
+              ),
+            ),
+          ),
+        ),
       )
-      RETURNING id
-    `);
-    return ids(result).length;
+      .returning({ id: gifts.id });
+    return forgotten.length;
   }
 
   /**
    * Tell the team of the calls whose day has come, each once: paid for, not
    * made, and not told of yet. `tell` tells them how many, and says whether
-   * it did. The calls stay locked while it does, so that another process
-   * doesn't tell them too, and one that stops before it's done leaves them
-   * to be told of on a later go.
+   * it did. One process tells at a time, and one that stops before it's
+   * done leaves the calls to be told of on a later go. The calls themselves
+   * aren't locked meanwhile, so the team can mark one made.
    */
   async tellOfCalls(
     now: Date,
     tell: (count: number) => Promise<boolean>,
   ): Promise<void> {
     await this.database.transaction(async (tx) => {
+      const {
+        rows: [lock],
+      } = await tx.execute<{ taken: boolean }>(
+        sql`SELECT pg_try_advisory_xact_lock(hashtext('gift call notices')) AS taken`,
+      );
+      if (!lock?.taken) return;
       const due = await tx
         .select({ id: gifts.id })
         .from(gifts)
@@ -370,8 +469,7 @@ export class GiftsRepository {
             isNull(gifts.forgottenAt),
             lte(gifts.sendAt, now),
           ),
-        )
-        .for("update", { of: gifts, skipLocked: true });
+        );
       if (due.length === 0 || !(await tell(due.length))) return;
       await tx
         .update(gifts)
