@@ -52,8 +52,8 @@ export default function GiftSteps({
                   : here
                     ? "text-primary-700"
                     : "text-slate-500",
-                // Cut short, not past the screen, when the names are long
-                "truncate text-sm font-medium",
+                // On two lines on a narrow screen, never past its edge
+                "min-w-0 text-sm leading-tight font-medium",
               )}
             >
               {title}
@@ -75,7 +75,7 @@ export default function GiftSteps({
                   <button
                     type="button"
                     onClick={() => goTo(step)}
-                    className="group flex max-w-full cursor-pointer items-center gap-2"
+                    className="group flex max-w-full cursor-pointer items-center gap-2 text-left"
                   >
                     {bullet}
                     {name}
