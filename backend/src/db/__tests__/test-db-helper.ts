@@ -37,6 +37,7 @@ import {
   type NewGift,
 } from "../schema";
 import { sql } from "drizzle-orm";
+import { giftWrapper } from "../../utils/gift-wrappers";
 
 /**
  * Clean all test data from the database
@@ -242,7 +243,7 @@ export async function createTestGift(
       senderName: "Jaan",
       recipientEmail: "mari@example.com",
       replyTo: "jaan@example.com",
-      wrapper: "red-dots",
+      wrapper: giftWrapper("red-dots"),
       locale: "et",
       sendAt: new Date(),
       chooser: "recipient",
