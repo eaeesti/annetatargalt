@@ -61,7 +61,7 @@ import {
   readStrapiJson,
 } from "@/utils/strapi";
 import { isRecord } from "@/utils/object";
-import { format, withoutNote } from "@/utils/string";
+import { format, listedLabel, withoutNote } from "@/utils/string";
 import { track } from "@/utils/analytics";
 import { uiText, wrapperName } from "@/utils/ui-text";
 import type {
@@ -313,7 +313,8 @@ export default function GiftForm({
   ];
 
   // What the step still waits for, said under its button, in the order the
-  // step asks: by the fields' labels (the ID code's without "(optional)").
+  // step asks: by the fields' labels (the ID code's without "(optional)",
+  // "Kellelt?" without its question mark).
   const company = donation.companyDonation;
   const needed: [boolean, string | null][][] = [
     [
@@ -337,7 +338,7 @@ export default function GiftForm({
     ],
   ];
   const stillNeeded = (needed[stage] ?? []).flatMap(([missing, text]) =>
-    missing && text ? [withoutNote(text) ?? text] : [],
+    missing && text ? [listedLabel(text)] : [],
   );
 
   // Each step after the first has an entry in the browser's history, so
@@ -820,6 +821,14 @@ export default function GiftForm({
           </div>
         </fieldset>
       )}
+    </>
+  );
+
+  const pill =
+    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-slate-400 bg-white px-3 py-1 text-[13px] font-semibold text-primary-700 hover:bg-primary-50";
+
+  const donationStep = (
+    <>
       {gift.delivery === "email" && (
         <div className="flex flex-col gap-2">
           <Choice
@@ -844,14 +853,6 @@ export default function GiftForm({
           )}
         </div>
       )}
-    </>
-  );
-
-  const pill =
-    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-slate-400 bg-white px-3 py-1 text-[13px] font-semibold text-primary-700 hover:bg-primary-50";
-
-  const donationStep = (
-    <>
       <AmountChooser
         amount={donation.amount}
         setAmount={(amount) =>
@@ -869,16 +870,6 @@ export default function GiftForm({
           {format(texts.minimumAmountText, {
             amount: withCurrency(minimum, global.currency, locale),
           })}
-        </p>
-      )}
-      {chooser === "recipient" && (
-        <p className="text-slate-600">
-          {format(
-            (ownFallback
-              ? texts.ownSplitDescription
-              : texts.recipientChoosesDescription) ?? "",
-            { days: String(chooseDays) },
-          )}
         </p>
       )}
       {donorSplit ? (

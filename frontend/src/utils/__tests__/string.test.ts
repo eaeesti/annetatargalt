@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   escapeMarkdown,
   format,
+  listedLabel,
   plainText,
   validatePrice,
   validateEmail,
@@ -77,6 +78,14 @@ describe("escapeMarkdown", () => {
     expect(escapeMarkdown("mari_liis*x@example.org")).toBe(
       "mari\\_liis\\*x@example\\.org",
     );
+  });
+});
+
+describe("listedLabel", () => {
+  it("is a label without its note, or the question mark of one that asks", () => {
+    expect(listedLabel("Kellelt? (saaja näeb seda nime)")).toBe("Kellelt");
+    expect(listedLabel("Isikukood (valikuline)")).toBe("Isikukood");
+    expect(listedLabel("Saaja nimi")).toBe("Saaja nimi");
   });
 });
 
