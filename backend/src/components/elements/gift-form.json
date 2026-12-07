@@ -93,9 +93,6 @@
     "recommendedSplitText": {
       "type": "string"
     },
-    "chooseMyselfText": {
-      "type": "string"
-    },
     "minimumAmountText": {
       "type": "string"
     },
@@ -106,9 +103,6 @@
       "type": "string"
     },
     "previewPageText": {
-      "type": "string"
-    },
-    "showPreviewText": {
       "type": "string"
     },
     "callPreviewText": {
