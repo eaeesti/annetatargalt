@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useId,
   useRef,
@@ -9,7 +10,17 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import { ArrowLeftIcon, PencilIcon } from "@heroicons/react/24/outline";
+import {
+  Dialog,
+  DialogPanel,
+  Transition,
+  TransitionChild,
+} from "@headlessui/react";
+import {
+  ArrowLeftIcon,
+  EyeIcon,
+  PencilIcon,
+} from "@heroicons/react/24/outline";
 import Button from "../Button";
 import Modal from "@/components/Modal";
 import type { ModalData } from "@/components/Modal";
@@ -271,12 +282,6 @@ export default function GiftForm({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
   const [previewOpen, setPreviewOpen] = useState(false);
-  // Where the focus goes back to when the preview over the form closes
-  const previewBar = useRef<HTMLDivElement>(null);
-  const closePreview = () => {
-    setPreviewOpen(false);
-    previewBar.current?.querySelector("button")?.focus();
-  };
   const [modalOpen, setModalOpen] = useState(false);
   const [modalData, setModalData] = useState<ModalData>({});
 
@@ -1071,9 +1076,20 @@ export default function GiftForm({
       <div ref={formRef} className="flex scroll-mt-24 flex-col gap-6 lg:py-16">
         {stage > 0 && back}
         <div className="flex flex-col gap-5">
-          <h1 className="text-2xl font-bold tracking-tight text-primary-700 sm:text-3xl">
-            {section.title}
-          </h1>
+          <div className="flex items-start justify-between gap-4">
+            <h1 className="text-2xl font-bold tracking-tight text-primary-700 sm:text-3xl">
+              {section.title}
+            </h1>
+            {/* On a narrow screen, where the preview isn't beside the form */}
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="mt-0.5 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-primary-700 ring-1 ring-slate-300 hover:bg-primary-50 lg:hidden"
+            >
+              <EyeIcon className="size-4" aria-hidden={true} />
+              {texts.previewTitle}
+            </button>
+          </div>
           <GiftSteps
             titles={stepTitles}
             current={stage}
@@ -1123,41 +1139,52 @@ export default function GiftForm({
           <div className="lg:sticky lg:top-24">{preview}</div>
         </div>
       )}
-      {/* On narrow ones, a bar at the bottom that opens it over the form */}
-      <div
-        ref={previewBar}
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden"
-      >
-        <Button
-          type="secondary"
-          size="md"
-          buttonType="button"
-          className="w-full"
-          onClick={() => setPreviewOpen(true)}
-          text={texts.showPreviewText}
-        />
-      </div>
-      {previewOpen && !wide && (
-        <div
-          role="dialog"
-          aria-modal={true}
-          aria-label={texts.previewTitle ?? undefined}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") closePreview();
-          }}
-          className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-white p-4 lg:hidden"
-        >
-          <button
-            type="button"
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog's way out, as it opens
-            autoFocus={true}
-            onClick={closePreview}
-            className="mb-3 cursor-pointer self-end rounded-md px-3 py-1.5 text-sm font-semibold text-primary-700 ring-1 ring-slate-300"
+      {/* On narrow ones, in a dialog that the button by the title opens */}
+      {!wide && (
+        <Transition show={previewOpen} as={Fragment}>
+          <Dialog
+            className="relative z-50"
+            onClose={setPreviewOpen}
+            aria-label={texts.previewTitle ?? undefined}
           >
-            {global.closeText ?? ui.close}
-          </button>
-          {preview}
-        </div>
+            <TransitionChild
+              as={Fragment}
+              enter="ease-out duration-300"
+              enterFrom="opacity-0"
+              enterTo="opacity-100"
+              leave="ease-in duration-200"
+              leaveFrom="opacity-100"
+              leaveTo="opacity-0"
+            >
+              <div className="fixed inset-0 bg-slate-500/75 transition-opacity" />
+            </TransitionChild>
+            <div className="fixed inset-0 z-10 overflow-y-auto">
+              <div className="flex min-h-full items-end justify-center p-4 sm:items-center">
+                <TransitionChild
+                  as={Fragment}
+                  enter="ease-out duration-300"
+                  enterFrom="opacity-0 translate-y-4"
+                  enterTo="opacity-100 translate-y-0"
+                  leave="ease-in duration-200"
+                  leaveFrom="opacity-100 translate-y-0"
+                  leaveTo="opacity-0 translate-y-4"
+                >
+                  <DialogPanel className="relative flex w-full max-w-lg flex-col gap-5 rounded-lg bg-white p-4 shadow-xl transition-all sm:p-6">
+                    {preview}
+                    <Button
+                      type="secondary"
+                      size="md"
+                      buttonType="button"
+                      className="w-full"
+                      onClick={() => setPreviewOpen(false)}
+                      text={global.closeText ?? ui.close}
+                    />
+                  </DialogPanel>
+                </TransitionChild>
+              </div>
+            </div>
+          </Dialog>
+        </Transition>
       )}
       <Modal
         open={modalOpen}
