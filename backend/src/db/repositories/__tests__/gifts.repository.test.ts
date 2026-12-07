@@ -663,7 +663,7 @@ describe("GiftsRepository", () => {
   });
 
   describe("papers", () => {
-    it("keeps the paper a gift was made with, and names each ribbon once", async () => {
+    it("keeps the paper a gift was made with, and names each paper once", async () => {
       // A paper taken out of the papers since
       const old = { ...giftWrapper("frost"), id: "tinsel", ribbon: "#abcdef" };
       const gift = await createTestGift({ wrapper: old });
@@ -677,8 +677,10 @@ describe("GiftsRepository", () => {
         chooser: "donor",
       });
       expect((await reload(gift.id)).wrapper).toEqual(old);
-      expect((await giftsRepository.findRibbons()).sort()).toEqual(
-        [giftWrapper("frost").ribbon, old.ribbon].sort(),
+      const byId = (a: { id: string }, b: { id: string }) =>
+        a.id < b.id ? -1 : 1;
+      expect((await giftsRepository.findWrappers()).sort(byId)).toEqual(
+        [giftWrapper("frost"), old].sort(byId),
       );
     });
   });
