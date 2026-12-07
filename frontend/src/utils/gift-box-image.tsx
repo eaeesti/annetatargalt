@@ -3,24 +3,20 @@ import Bow from "@/components/elements/gift/Bow";
 import { fetchGiftOptions, type GiftWrapper } from "./gift";
 import { BOW_HEIGHT, BOW_WIDTH, RIBBON, RIBBON_ACROSS_TOP } from "./gift-bow";
 import { BOX_HEIGHT, BOX_WIDTH } from "./gift-box";
-import { patternShapes, shapeSvg } from "./gift-paper";
+import { BOW_TOP, colour, patternShapes, shapeSvg } from "./gift-paper";
+import { SCALE, notFound, png, unavailable } from "./gift-picture";
 
 /*
  * The wrapped box on a gift's email, as one PNG: the paper, its pattern,
  * the ribbons and the bow, which every mail app shows alike, in a dark mode
  * too, the pattern in shapes as the site's box has it (utils/gift-paper).
- * The address names the paper by its
- * key, so the same address always makes the same picture, and browsers and
- * mail proxies may keep it for good: a new drawing has a new version, and
- * with it new addresses.
+ * The address names the paper by its key, so the same address always makes
+ * the same picture, and browsers and mail proxies may keep it for good: a
+ * new drawing has a new version, and with it new addresses.
  */
 
 /** Where the ribbon across runs, from the top, under the bow */
-const BOW_TOP = 24;
 const ACROSS_TOP = BOW_TOP + RIBBON_ACROSS_TOP;
-
-/** Drawn at twice its size, for sharp screens. */
-const SCALE = 2;
 
 /**
  * The paper, its pattern and the ribbons, as an SVG: the pattern as the
@@ -35,49 +31,54 @@ function paperSvg(wrapper: GiftWrapper): string {
 }
 
 /**
- * The papers there are pictures of, by key (see the backend's options):
- * kept an hour, or asked for again, but not more than once a minute, so
- * that no address can make every request reach the backend.
+ * The papers there are pictures of, by key (see the backend's options),
+ * as learnt so far: a key is how its paper looks, so its paper is the
+ * same for good.
  */
-async function knownPapers(fresh: boolean): Promise<Map<string, GiftWrapper>> {
-  const now = Date.now();
-  const ask = fresh && now - askedFresh > FRESH_EVERY_MS;
-  if (ask) askedFresh = now;
-  const options = await fetchGiftOptions(ask);
-  return new Map(options?.boxes.map(({ key, wrapper }) => [key, wrapper]));
-}
-
-/** When the papers were last asked for past the hour they're kept. */
-let askedFresh = 0;
-const FRESH_EVERY_MS = 60_000;
+const papers = new Map<string, GiftWrapper>();
+/** When the backend was last asked, and how often it may be at most */
+let askedAt = 0;
+const ASK_EVERY_MS = 10_000;
 
 /**
- * The pictures drawn already, by key: each is the same for good, and only
- * of the papers there are, so there are a few dozen at most.
+ * The paper with a key, asking the backend when it isn't known yet, as
+ * after a deploy, but not more than every few seconds, so that made-up
+ * keys can't make every request reach it. Null when there's none, and
+ * "unreachable" when the backend couldn't say.
  */
-const drawn = new Map<string, ArrayBuffer>();
+async function paperOf(
+  key: string,
+): Promise<GiftWrapper | null | "unreachable"> {
+  const known = papers.get(key);
+  if (known) return known;
+  const now = Date.now();
+  if (now - askedAt < ASK_EVERY_MS) return null;
+  askedAt = now;
+  const options = await fetchGiftOptions(true);
+  if (!options) return "unreachable";
+  // None from a backend from before the box was one picture
+  for (const { key: each, wrapper } of options.boxes ?? []) {
+    papers.set(each, wrapper);
+  }
+  return papers.get(key) ?? null;
+}
 
-/** A picture as a PNG, for browsers and mail proxies to keep for good. */
-const png = (picture: ArrayBuffer) =>
-  new Response(picture, {
-    headers: {
-      "Content-Type": "image/png",
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
+/** The pictures drawn already, by key: each is the same for good. */
+const drawn = new Map<string, ArrayBuffer>();
 
 /**
  * The picture of the box in the paper with this key: none for a key no
- * paper has. A paper offered since the papers were last asked for, as
- * after a deploy, is found by asking again.
+ * paper has, and none for now when the backend can't say which it is.
  */
 export async function boxPicture(key: string): Promise<Response> {
-  if (!/^[0-9a-f]{16}$/.test(key)) return new Response(null, { status: 404 });
+  if (!/^[0-9a-f]{16}$/.test(key)) return notFound();
   const kept = drawn.get(key);
   if (kept) return png(kept);
-  const wrapper =
-    (await knownPapers(false)).get(key) ?? (await knownPapers(true)).get(key);
-  if (!wrapper) return new Response(null, { status: 404 });
+  const wrapper = await paperOf(key);
+  if (wrapper === "unreachable") return unavailable();
+  if (!wrapper || !colour(wrapper.paper) || !colour(wrapper.ribbon)) {
+    return notFound();
+  }
   const width = BOX_WIDTH * SCALE;
   const height = BOX_HEIGHT * SCALE;
   const picture = await new ImageResponse(

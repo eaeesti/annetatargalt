@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
 import { classes } from "@/utils/react";
 import type { GiftWrapper } from "@/utils/gift";
-import { RIBBON, RIBBON_ACROSS_TOP } from "@/utils/gift-bow";
-import { ROW, patternShapes } from "@/utils/gift-paper";
+import { RIBBON } from "@/utils/gift-bow";
+import {
+  BOW_TOP,
+  ROW,
+  ROWS,
+  ROWS_ABOVE_RIBBON,
+  patternShapes,
+  shapePaint,
+} from "@/utils/gift-paper";
 import Bow from "./Bow";
 
-/** The box's rows of the pattern: above the ribbon across, and in all. */
-const ROWS_ABOVE_RIBBON = 4;
-const ROWS = 10;
-/** Where the bow's picture starts: the ribbon across is its own way down. */
-const BOW_TOP = ROWS_ABOVE_RIBBON * ROW - RIBBON_ACROSS_TOP;
 const HEIGHT = ROWS * ROW;
 /** The pattern's width, wider than any box: centred on it, cut to it */
 const PATTERN_WIDTH = 1200;
@@ -77,22 +79,9 @@ export default function GiftBox({ wrapper, opened, className }: GiftBoxProps) {
         height={HEIGHT}
         viewBox={`0 0 ${PATTERN_WIDTH} ${HEIGHT}`}
       >
-        {patternShapes(wrapper, PATTERN_WIDTH, HEIGHT).map(
-          ({ d, ink, line }, i) =>
-            line ? (
-              <path
-                key={i}
-                d={d}
-                fill="none"
-                stroke={ink}
-                strokeWidth={1.4}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ) : (
-              <path key={i} d={d} fill={ink} />
-            ),
-        )}
+        {patternShapes(wrapper, PATTERN_WIDTH, HEIGHT).map((shape, i) => (
+          <path key={i} d={shape.d} {...shapePaint(shape)} />
+        ))}
       </svg>
       <div
         className="absolute inset-y-0 left-1/2 -translate-x-1/2"

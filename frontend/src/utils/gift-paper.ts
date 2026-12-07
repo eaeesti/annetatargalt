@@ -1,5 +1,5 @@
 import type { GiftWrapper } from "./gift";
-import { RIBBON } from "./gift-bow";
+import { RIBBON, RIBBON_ACROSS_TOP } from "./gift-bow";
 
 /*
  * A wrapping paper's pattern, as shapes: what the site's box draws, and the
@@ -11,6 +11,11 @@ import { RIBBON } from "./gift-bow";
 /** A row of the pattern, and a cell of it, in pixels */
 export const ROW = 24;
 const CELL = 14;
+/** The box's rows: above the ribbon across, and in all */
+export const ROWS_ABOVE_RIBBON = 4;
+export const ROWS = 10;
+/** Where the bow's picture starts: the ribbon across is its own way down. */
+export const BOW_TOP = ROWS_ABOVE_RIBBON * ROW - RIBBON_ACROSS_TOP;
 
 /** A shape of the pattern: its outline, filled or drawn as a line. */
 export interface PatternShape {
@@ -20,7 +25,7 @@ export interface PatternShape {
 }
 
 /** A colour as the backend gives it, or none: "#rrggbb" and the like only. */
-const colour = (value: string | undefined) =>
+export const colour = (value: string | undefined) =>
   value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : null;
 
 /** A point, (dx, dy) from (x, y), as a path has it */
@@ -119,9 +124,26 @@ export function patternShapes(
   }).flat();
 }
 
-/** A shape as SVG markup, for a picture drawn from a string. */
-export function shapeSvg({ d, ink, line }: PatternShape): string {
+/** How a shape is painted: filled, or drawn as a line, as React has it. */
+export function shapePaint({ ink, line }: PatternShape) {
   return line
-    ? `<path d="${d}" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<path d="${d}" fill="${ink}"/>`;
+    ? ({
+        fill: "none",
+        stroke: ink,
+        strokeWidth: 1.4,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      } as const)
+    : { fill: ink };
+}
+
+/** A shape as SVG markup, for a picture drawn from a string. */
+export function shapeSvg(shape: PatternShape): string {
+  const paint = Object.entries(shapePaint(shape))
+    .map(
+      ([name, value]) =>
+        `${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${value}"`,
+    )
+    .join(" ");
+  return `<path d="${shape.d}" ${paint}/>`;
 }

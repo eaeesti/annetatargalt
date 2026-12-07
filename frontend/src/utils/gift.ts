@@ -29,9 +29,10 @@ export interface GiftOptions {
   /**
    * The papers the box's picture is drawn in, by their keys in its
    * address: those offered first, in their order, then those only gifts
-   * already made have, which their emails show
+   * already made have, which their emails show. None from a backend from
+   * before the box was one picture
    */
-  boxes: { key: string; wrapper: GiftWrapper }[];
+  boxes?: { key: string; wrapper: GiftWrapper }[];
   /**
    * The colours bows are drawn in ("#rrggbb"): the papers' ribbons, and
    * those of papers only gifts already made still have, for their emails

@@ -359,6 +359,22 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // A gift's recipient may choose where it goes, which the page says
     // instead of the split, and when it reaches them: only that of the gift.
     const gift = await giftsRepository.findByDonationId(id);
+    // Only a line on the page: one that can't be made leaves it out, not
+    // the page with the donation
+    const deliveryOf = async (paid: NonNullable<typeof gift>) => {
+      try {
+        const line: unknown = await strapi
+          .plugin("donations")
+          .service("gift")
+          .delivery(paid, donation.locale);
+        return typeof line === "string" ? line : "";
+      } catch (error) {
+        strapi.log.error(
+          `Donation ${id}'s gift's delivery line wasn't made: ${withoutEmailAddresses(String(error))}`,
+        );
+        return "";
+      }
+    };
     return ctx.send({
       donation: {
         ...donation,
@@ -366,13 +382,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
           ? { firstName: donation.donor.firstName }
           : undefined,
         gift: gift
-          ? {
-              chooser: gift.chooser,
-              delivery: await strapi
-                .plugin("donations")
-                .service("gift")
-                .delivery(gift, donation.locale),
-            }
+          ? { chooser: gift.chooser, delivery: await deliveryOf(gift) }
           : null,
       },
     });

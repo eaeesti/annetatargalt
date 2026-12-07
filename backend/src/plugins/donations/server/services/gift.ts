@@ -146,6 +146,26 @@ function timeOf(instant: Date): string {
 }
 
 /**
+ * What a gift's lines to its donor are written with: who it's for, when it
+ * goes, and how long they have to choose.
+ */
+function lineValues(
+  gift: Gift,
+  global: Parameters<typeof giftSettings>[0] | null | undefined,
+  locale: Locale,
+) {
+  return {
+    recipientName: gift.recipientName,
+    date: dayOf(gift.sendAt, locale),
+    time: timeOf(gift.sendAt),
+    // As giftMessage gives them: the settings aren't translated
+    chooseDays: String(
+      (global && giftSettings(global)?.chooseDays) ?? FALLBACK_CHOOSE_DAYS,
+    ),
+  };
+}
+
+/**
  * When a gift reaches its recipient, as its donor's receipt says it, and the
  * page they return to after paying: by email now or later, or by our call.
  */
@@ -154,10 +174,10 @@ function deliveryLine(
   emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
   estonian: Awaited<ReturnType<typeof findEmailConfig>>,
   values: Record<string, string>,
-  paidBy: Date,
 ): string {
-  // Sent with the receipt, or before it: its time had come by the payment.
-  const sentNow = gift.sendAt.getTime() <= paidBy.getTime();
+  // Whether the donor sent it now: its time had come when it was made, by
+  // the same clock (see create). Said so whenever it's read.
+  const sentNow = gift.sendAt.getTime() <= gift.createdAt.getTime();
   return format(
     textOf(
       emailConfig,
@@ -602,28 +622,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       currency,
       locale,
     );
-    const lineValues = {
-      recipientName: gift.recipientName,
-      date: dayOf(gift.sendAt, locale),
-      time: timeOf(gift.sendAt),
-      // As giftMessage gives them: the settings aren't translated
-      chooseDays: String(
-        (global && giftSettings(global)?.chooseDays) ?? FALLBACK_CHOOSE_DAYS,
-      ),
-    };
-    const delivery = deliveryLine(
-      gift,
-      emailConfig,
-      estonian,
-      lineValues,
-      new Date(),
-    );
+    const values = lineValues(gift, global, locale);
+    const delivery = deliveryLine(gift, emailConfig, estonian, values);
     const choice =
       gift.chooser === "recipient"
-        ? format(
-            textOf(emailConfig, estonian, "giftChoiceText") ?? "",
-            lineValues,
-          )
+        ? format(textOf(emailConfig, estonian, "giftChoiceText") ?? "", values)
         : "";
     // The split with its title, unless the recipient may still change it:
     // then the receipt doesn't show one
@@ -771,9 +774,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         ...GIFT_WRAPPERS,
         ...(await giftsRepository.findWrappers()),
       ];
-      const boxes = new Map(
-        papers.map((wrapper) => [wrapperKey(wrapper), wrapper]),
-      );
+      // The first with a key: an offered paper, not a kept copy of it
+      const boxes = new Map<string, GiftWrapper>();
+      for (const wrapper of papers) {
+        const key = wrapperKey(wrapper);
+        if (!boxes.has(key)) boxes.set(key, wrapper);
+      }
       const ribbons = new Set(papers.map(({ ribbon }) => ribbon));
       return {
         wrappers: GIFT_WRAPPERS,
@@ -788,28 +794,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /**
      * When a gift reaches its recipient, as its donor's receipt says it, for
      * the page they return to after paying: in the donation's language.
-     * Empty on a site without the receipt's texts.
+     * Empty on a site without the receipt's texts, and once the gift's
+     * names are forgotten.
      */
     async delivery(gift: Gift, language: string): Promise<string> {
+      if (gift.forgottenAt) return "";
       const locale = toLocale(language);
       const emailConfig = await findEmailConfig(strapi, locale);
       if (!emailConfig) return "";
       const estonian =
         locale === "et" ? null : await findEmailConfig(strapi, "et");
-      const chooseDays = (await settings())?.chooseDays ?? FALLBACK_CHOOSE_DAYS;
-      // As the receipt said it when it was paid for, whenever the page is
-      // looked at: by when the gift was made, the closest to that it knows
       return deliveryLine(
         gift,
         emailConfig,
         estonian,
-        {
-          recipientName: gift.recipientName,
-          date: dayOf(gift.sendAt, locale),
-          time: timeOf(gift.sendAt),
-          chooseDays: String(chooseDays),
-        },
-        gift.createdAt,
+        lineValues(gift, await readGlobal(locale), locale),
       );
     },
 
@@ -860,7 +859,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     async create(donationId: number, gift: GiftInput) {
-      return giftsRepository.create({ donationId, ...gift });
+      // Made by the clock its time was set by, as deliveryLine compares them
+      return giftsRepository.create({
+        donationId,
+        ...gift,
+        createdAt: new Date(),
+      });
     },
 
     /**
