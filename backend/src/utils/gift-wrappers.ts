@@ -4,6 +4,9 @@
  * and the bow, a picture the site draws in the ribbon's colour. The site
  * gets these from the backend, so both draw the same paper.
  *
+ * No character is one Unicode counts as an emoji, which Gmail draws as its
+ * own picture: ♥ and ❄ are, ♡ and ❅ aren't.
+ *
  * A gift keeps a copy of the paper it's made with (the gifts table's
  * wrapper), so one here can be changed or taken out without changing the
  * gifts made with it.
@@ -41,8 +44,8 @@ export const GIFT_WRAPPERS: GiftWrapper[] = [
   {
     id: "frost",
     paper: "#e0f2fe",
-    pattern: ["❄     ", "   ❄  "],
-    inks: { "❄": "#7dd3fc" },
+    pattern: ["❅     ", "   ❅  "],
+    inks: { "❅": "#7dd3fc" },
     ribbon: "#0369a1",
   },
   {
@@ -62,8 +65,8 @@ export const GIFT_WRAPPERS: GiftWrapper[] = [
   {
     id: "kraft",
     paper: "#c8a27a",
-    pattern: ["♥     ", "   ♥  "],
-    inks: { "♥": "#9a3412" },
+    pattern: ["♡     ", "   ♡  "],
+    inks: { "♡": "#9a3412" },
     ribbon: "#7c2d12",
   },
 ];

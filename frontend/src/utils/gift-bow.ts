@@ -6,7 +6,8 @@ import type { CSSProperties } from "react";
  * ribbon. Two teardrop loops, open so the ribbon and the paper show
  * through, a knot, and two curving tails with notched ends. The page shows
  * it as it is (Bow.tsx); emails, which can't, get it as PNG strips of the
- * same drawing (/api/gift/bow/<version>/<colour>/<strip>).
+ * same drawing, each in three pieces (bowPieces), of the bow alone
+ * (/api/gift/bow/<version>/<colour>/<strip>/<piece>; utils/gift-bow-image).
  *
  * Its measures are the backend's (utils/gift-email.ts), where the email
  * lays the box out around it: change one, change the other.
@@ -18,7 +19,13 @@ import type { CSSProperties } from "react";
  * addresses. Raise it, and the backend's (BOW_VERSION in its
  * utils/gift-email), whenever the drawing changes.
  */
-export const BOW_VERSION = 2;
+export const BOW_VERSION = 3;
+
+/**
+ * The drawing emails sent before the strips were cut in three show: whole
+ * strips, the ribbons drawn in them. Still drawn for those emails.
+ */
+export const WHOLE_STRIPS_VERSION = 2;
 
 /** The picture's size, in pixels */
 export const BOW_WIDTH = 168;
@@ -44,6 +51,28 @@ export const BOW_STRIPS = [
   { top: 144, width: 138 },
 ];
 export const BOW_STRIP_HEIGHT = 24;
+
+/** A piece of the bow's picture: where it is in the bow's box, and how wide. */
+export interface BowPiece {
+  left: number;
+  top: number;
+  width: number;
+}
+
+/**
+ * A strip's three pieces, left to right: beside the ribbon down, on it, and
+ * beside it again. Each has only the bow, over the paper and the ribbon the
+ * email draws itself, so that a mail app that recolours the box, as for a
+ * dark mode, recolours all of it alike; only the bow keeps its colour.
+ */
+export function bowPieces(strip: { top: number; width: number }): BowPiece[] {
+  const side = (strip.width - RIBBON) / 2;
+  return [
+    { left: (BOW_WIDTH - strip.width) / 2, top: strip.top, width: side },
+    { left: (BOW_WIDTH - RIBBON) / 2, top: strip.top, width: RIBBON },
+    { left: (BOW_WIDTH + RIBBON) / 2, top: strip.top, width: side },
+  ];
+}
 
 /** A colour mixed with another, `amount` of the way: "#rrggbb" both. */
 function mix(colour: string, other: string, amount: number): string {
