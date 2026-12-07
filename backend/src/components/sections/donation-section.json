@@ -9,6 +9,9 @@
     "title": {
       "type": "string"
     },
+    "giftLinkText": {
+      "type": "string"
+    },
     "firstNameText": {
       "type": "string"
     },

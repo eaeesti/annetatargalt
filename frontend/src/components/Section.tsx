@@ -16,6 +16,7 @@ import SpecialHeaderSection from "./sections/SpecialHeaderSection";
 import TeamSection from "./sections/TeamSection";
 import TestimonialsSection from "./sections/TestimonialsSection";
 import TextSection from "./sections/TextSection";
+import DonationFormSection from "./sections/DonationFormSection";
 import GiftFormSection from "./sections/GiftFormSection";
 import GiftOpenSection from "./sections/GiftOpenSection";
 import GiftShowcaseSection from "./sections/GiftShowcaseSection";
@@ -23,7 +24,6 @@ import GiftShowcaseSection from "./sections/GiftShowcaseSection";
 import {
   CampaignSection,
   ContactSection,
-  DonationSection,
   EmailPreferencesSection,
   FAQSection,
   ForeignDonationSection,
@@ -82,7 +82,11 @@ export default function Section({
       }
       return (
         ordinaryPage && (
-          <DonationSection {...section} global={global} page={ordinaryPage} />
+          <DonationFormSection
+            section={section}
+            global={global}
+            page={ordinaryPage}
+          />
         )
       );
     case "sections.gift-open-section":
