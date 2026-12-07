@@ -605,6 +605,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             lineValues,
           )
         : "";
+    // The split with its title, unless the recipient may still change it:
+    // then the receipt doesn't show one
+    const splitTitle =
+      textOf(emailConfig, estonian, "giftSummaryTitle")?.trim() ?? "";
+    const open = gift.chooser === "recipient" && !gift.chosenAt;
+    const shownSplit = open
+      ? ""
+      : [splitTitle, summary].filter(Boolean).join("\n");
+    const shownSplitHtml = open
+      ? ""
+      : `${splitTitle ? `<p>${sanitize(splitTitle)}</p>\n\n` : ""}<pre>${sanitize(summary)}</pre>`;
     const firstName = donor.firstName ?? "";
     const lastName = donor.lastName ?? "";
     return {
@@ -618,6 +629,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       currency,
       summary,
       summaryHtml: textIntoParagraphs(sanitize(summary)),
+      split: shownSplit,
+      splitHtml: shownSplitHtml,
       delivery,
       deliveryHtml: sanitize(delivery),
       choice,

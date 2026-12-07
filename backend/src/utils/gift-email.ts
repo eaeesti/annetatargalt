@@ -217,6 +217,8 @@ export function giftEmail(content: GiftEmailContent): {
     footer: content.footer,
     preferences: null,
     cardTop: giftBox(content.wrapper, content.bowUrl),
+    // The heading and the first paragraph, not the paper's pattern
+    preview: [heading, ...paragraphs.slice(0, 1)].join(" "),
   });
 
   const text = [
