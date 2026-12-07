@@ -90,7 +90,6 @@ export interface ElementsGiftForm extends Struct.ComponentSchema {
     callPreviewText: Schema.Attribute.Text;
     changeSplitText: Schema.Attribute.String;
     chooseButtonText: Schema.Attribute.String;
-    chooseMyselfText: Schema.Attribute.String;
     chooserText: Schema.Attribute.String;
     chooseText: Schema.Attribute.Text;
     chooseTitle: Schema.Attribute.String;
@@ -128,7 +127,6 @@ export interface ElementsGiftForm extends Struct.ComponentSchema {
     recommendedSplitText: Schema.Attribute.String;
     senderNameText: Schema.Attribute.String;
     settledTitle: Schema.Attribute.String;
-    showPreviewText: Schema.Attribute.String;
     stepDonationText: Schema.Attribute.String;
     stepGiftText: Schema.Attribute.String;
     whenText: Schema.Attribute.String;
