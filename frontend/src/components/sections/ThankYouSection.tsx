@@ -31,8 +31,11 @@ interface DecodedDonation {
     };
     amount: number;
   }>;
-  /** A gift's: who chooses where it goes, the donor or its recipient */
-  gift?: { chooser: string } | null;
+  /**
+   * A gift's: who chooses where it goes, the donor or its recipient, and
+   * when it reaches them, as the donor's receipt says it
+   */
+  gift?: { chooser: string; delivery?: string } | null;
 }
 
 interface ThankYouSectionProps extends StrapiThankYouSection {
@@ -132,12 +135,17 @@ export default function ThankYouSection({
           <h1 className="mb-4 text-4xl font-bold tracking-tight text-primary-700 sm:text-5xl">
             {format(title ?? "", donationForTemplate)}
           </h1>
-          <Markdown className="prose-md prose w-full max-w-3xl prose-primary [&>p>strong]:text-primary-700">
-            {format(
-              (recipientChooses ? recipientChoosesText : text1) ?? "",
-              donationForTemplate,
+          <div className="prose-md prose w-full max-w-3xl prose-primary [&>p>strong]:text-primary-700">
+            <Markdown>
+              {format(
+                (recipientChooses ? recipientChoosesText : text1) ?? "",
+                donationForTemplate,
+              )}
+            </Markdown>
+            {decoded.donation.gift?.delivery && (
+              <p>{decoded.donation.gift.delivery}</p>
             )}
-          </Markdown>
+          </div>
           {!recipientChooses && (
             <div className="w-full max-w-3xl rounded-xl bg-slate-50 px-8 py-6">
               <DonationSummary

@@ -131,6 +131,8 @@ test.describe("a gift", () => {
     ).toBeVisible();
     await g.next.click();
     await payForGift(page, donor);
+    // The thank-you page says when it reaches her, as the receipt does.
+    await expect(page.getByText("Mari gets it now.")).toBeVisible();
 
     // The gift's own receipt, instead of the usual one.
     const receipt = await waitForEmail(donor, TEXT.giftConfirmationSubject);
@@ -217,6 +219,9 @@ test.describe("a gift", () => {
     await choose(form(page).choice(CAUSES.health.title));
     await g.next.click();
     await payForGift(page, donor, true);
+    await expect(
+      page.getByText(`Mari gets it on ${estonianDay(day)} at 09:00.`),
+    ).toBeVisible();
 
     const receipt = await waitForEmail(donor, TEXT.giftConfirmationSubject);
     expect(receipt.text).toContain(
