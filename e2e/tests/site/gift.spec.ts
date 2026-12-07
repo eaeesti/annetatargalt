@@ -117,14 +117,23 @@ test.describe("a gift", () => {
     const showcase = page.locator("section", {
       has: page.getByRole("heading", { name: TEXT.giftShowcaseTitle }),
     });
-    // A picture of the email its recipient gets, in words of its own
-    const email = showcase.frameLocator("iframe");
+    // A picture of the email its recipient gets, in words of its own,
+    // with the email's own picture of the box
+    await expect(showcase.getByText("A gift for you!")).toBeVisible();
     await expect(
-      email.locator("h1", { hasText: "A gift for you!" }),
+      showcase.getByText("A donation was made in your name."),
     ).toBeVisible();
-    await expect(
-      email.getByText("A donation was made in your name."),
-    ).toBeVisible();
+    const box = showcase.locator('img[src*="/api/gift/box/"]');
+    await expect
+      .poll(() =>
+        box.evaluate(
+          (img) =>
+            img instanceof HTMLImageElement &&
+            img.complete &&
+            img.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
 
     await showcase.getByRole("link", { name: "Try the gift form" }).click();
     await expect(
