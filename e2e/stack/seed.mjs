@@ -162,9 +162,9 @@ function emailConfigData(locale) {
     giftReminderText: "Choose by <%= date %>.",
     giftConfirmationSubject: TEXT.giftConfirmationSubject + tag,
     giftConfirmationText:
-      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= delivery %> <%= choice %>\n<%= summary %>",
+      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= delivery %> <%= choice %>\n<%= split %>",
     giftConfirmationHtml:
-      "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p><p><%= deliveryHtml %> <%= choiceHtml %></p>",
+      "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p><p><%= deliveryHtml %> <%= choiceHtml %></p><%= splitHtml %>",
     giftChosenSubject: `${TEXT.giftChosenSubject} <%= recipientName %>${tag}`,
     giftChosenText: "<%= recipientName %> chose:\n<%= summary %>",
     giftChosenHtml: "<p><%= recipientNameHtml %> chose.</p>",

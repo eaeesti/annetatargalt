@@ -689,14 +689,17 @@ describe("the gift form's preview", () => {
     };
   });
 
-  it("has every paper's box, to switch to without asking again", async () => {
-    const { html, boxes } = await service.preview({
-      gift: { wrapper: "frost", chooser: "recipient" },
-    });
-    expect(Object.keys(boxes)).toEqual(GIFT_WRAPPERS.map(({ id }) => id));
+  it("has every paper's box when asked, to switch to without asking again", async () => {
+    const gift = { wrapper: "frost", chooser: "recipient" };
+    const { html, boxes } = await service.preview({ gift, boxes: true });
+    expect(Object.keys(boxes ?? {})).toEqual(GIFT_WRAPPERS.map(({ id }) => id));
     // The email's own box is marked, and is the paper's asked for
-    expect(html).toContain(`<div data-preview="box">${boxes.frost}</div>`);
-    expect(boxes.kraft).toContain(giftWrapper("kraft").paper);
+    expect(html).toContain(
+      `<div data-preview="box" data-paper="frost">${boxes?.frost}</div>`,
+    );
+    expect(boxes?.kraft).toContain(giftWrapper("kraft").paper);
+    // Not again: they're the same every time
+    expect(await service.preview({ gift })).not.toHaveProperty("boxes");
   });
 });
 

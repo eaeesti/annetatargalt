@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,12 +10,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import {
-  Dialog,
-  DialogPanel,
-  Transition,
-  TransitionChild,
-} from "@headlessui/react";
+import { Dialog, DialogBackdrop, DialogPanel } from "@headlessui/react";
 import {
   ArrowLeftIcon,
   EyeIcon,
@@ -122,7 +116,7 @@ function stepOf(state: unknown): number {
 }
 
 /** The width at which the preview is beside the form (Tailwind's lg). */
-const WIDE = "(min-width: 1024px)";
+const WIDE = "(min-width: 64rem)";
 
 function subscribeToWidth(onChange: () => void) {
   const query = window.matchMedia(WIDE);
@@ -214,12 +208,19 @@ function PaperPicker({
   const grid = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.25);
   useLayoutEffect(() => {
-    const swatch = grid.current?.querySelector("label");
-    if (!swatch) return;
-    const update = () => setScale(swatch.clientWidth / SWATCH_BOX_WIDTH);
+    const element = grid.current;
+    if (!element) return;
+    // The first swatch as it is now, to the fraction of a pixel, so the
+    // box fills it with no sliver to spare
+    const update = () => {
+      const swatch = element.querySelector("label");
+      if (swatch) {
+        setScale(swatch.getBoundingClientRect().width / SWATCH_BOX_WIDTH);
+      }
+    };
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(swatch);
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
@@ -1091,8 +1092,9 @@ export default function GiftForm({
     </>
   );
 
-  const preview = (
+  const preview = (fit: boolean) => (
     <GiftPreview
+      fit={fit}
       texts={texts}
       recipientTexts={recipientTexts}
       locale={locale}
@@ -1133,6 +1135,7 @@ export default function GiftForm({
             <button
               type="button"
               onClick={() => setPreviewOpen(true)}
+              aria-label={texts.previewTitle ? undefined : ui.emailPreview}
               className="mt-0.5 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-primary-700 ring-1 ring-slate-300 hover:bg-primary-50 lg:hidden"
             >
               <EyeIcon className="size-4" aria-hidden={true} />
@@ -1185,55 +1188,40 @@ export default function GiftForm({
       {/* Beside the form on wide screens, keeping in view as it scrolls */}
       {wide && (
         <div className="hidden lg:block lg:border-l lg:border-slate-300 lg:py-16 lg:pl-12">
-          <div className="lg:sticky lg:top-24">{preview}</div>
+          <div className="lg:sticky lg:top-24">{preview(false)}</div>
         </div>
       )}
       {/* On narrow ones, in a dialog that the button by the title opens */}
       {!wide && (
-        <Transition show={previewOpen} as={Fragment}>
-          <Dialog
-            className="relative z-50"
-            onClose={setPreviewOpen}
-            aria-label={texts.previewTitle ?? undefined}
-          >
-            <TransitionChild
-              as={Fragment}
-              enter="ease-out duration-300"
-              enterFrom="opacity-0"
-              enterTo="opacity-100"
-              leave="ease-in duration-200"
-              leaveFrom="opacity-100"
-              leaveTo="opacity-0"
+        <Dialog
+          open={previewOpen}
+          onClose={setPreviewOpen}
+          className="relative z-50"
+          aria-label={texts.previewTitle ?? ui.emailPreview}
+        >
+          <DialogBackdrop
+            transition
+            className="fixed inset-0 bg-slate-900/40 transition-opacity duration-300 ease-out data-closed:opacity-0 data-leave:duration-200 data-leave:ease-in"
+          />
+          {/* No taller than the screen, its preview shrinking, so that
+              Close is always on it */}
+          <div className="fixed inset-0 flex items-end justify-center p-4 sm:items-center">
+            <DialogPanel
+              transition
+              className="flex max-h-full w-full max-w-lg flex-col gap-5 rounded-lg bg-white p-4 shadow-xl transition-all duration-300 ease-out data-closed:translate-y-4 data-closed:opacity-0 data-leave:duration-200 data-leave:ease-in sm:p-6"
             >
-              <div className="fixed inset-0 bg-slate-500/75 transition-opacity" />
-            </TransitionChild>
-            <div className="fixed inset-0 z-10 overflow-y-auto">
-              <div className="flex min-h-full items-end justify-center p-4 sm:items-center">
-                <TransitionChild
-                  as={Fragment}
-                  enter="ease-out duration-300"
-                  enterFrom="opacity-0 translate-y-4"
-                  enterTo="opacity-100 translate-y-0"
-                  leave="ease-in duration-200"
-                  leaveFrom="opacity-100 translate-y-0"
-                  leaveTo="opacity-0 translate-y-4"
-                >
-                  <DialogPanel className="relative flex w-full max-w-lg flex-col gap-5 rounded-lg bg-white p-4 shadow-xl transition-all sm:p-6">
-                    {preview}
-                    <Button
-                      type="secondary"
-                      size="md"
-                      buttonType="button"
-                      className="w-full"
-                      onClick={() => setPreviewOpen(false)}
-                      text={global.closeText ?? ui.close}
-                    />
-                  </DialogPanel>
-                </TransitionChild>
-              </div>
-            </div>
-          </Dialog>
-        </Transition>
+              {preview(true)}
+              <Button
+                type="secondary"
+                size="md"
+                buttonType="button"
+                className="w-full shrink-0"
+                onClick={() => setPreviewOpen(false)}
+                text={global.closeText ?? ui.close}
+              />
+            </DialogPanel>
+          </div>
+        </Dialog>
       )}
       <Modal
         open={modalOpen}

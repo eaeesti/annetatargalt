@@ -609,7 +609,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     // then the receipt doesn't show one
     const splitTitle =
       textOf(emailConfig, estonian, "giftSummaryTitle")?.trim() ?? "";
-    const open = gift.chooser === "recipient" && !gift.chosenAt;
+    // Nor without lines, as a split with nothing in it
+    const open = (gift.chooser === "recipient" && !gift.chosenAt) || !summary;
     const shownSplit = open
       ? ""
       : [splitTitle, summary].filter(Boolean).join("\n");
@@ -1026,9 +1027,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           );
       }
       // The paper too, which the donor may switch between at once: its box
-      // is marked, and every paper's comes with it
+      // is marked, with which paper it is, and every paper's comes with it
+      // when asked for, the first time; they're the same every time after
       const box = giftBox(wrapper, bowUrl(wrapper));
-      html = html.split(box).join(`<div data-preview="box">${box}</div>`);
+      html = html
+        .split(box)
+        .join(
+          `<div data-preview="box" data-paper="${wrapper.id}">${box}</div>`,
+        );
+      if (input.boxes !== true) return { html };
       const boxes = Object.fromEntries(
         GIFT_WRAPPERS.map((paper) => [paper.id, giftBox(paper, bowUrl(paper))]),
       );

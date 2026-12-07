@@ -109,15 +109,21 @@ function useEmailPreview(
   wrapper: string,
 ): EmailPreview | null {
   const [preview, setPreview] = useState<EmailPreview | null>(null);
+  // Every paper's box comes with the first email, and stays: none from a
+  // backend from before them, while a deploy goes out
+  const boxed = Boolean(preview && Object.keys(preview.boxes).length > 0);
+  const boxless = preview !== null && !boxed;
   // Asked again for only when what it's made of changes: not the paper,
-  // as every one's box comes with the email, which only starts on it
-  const body = request ? JSON.stringify(request) : null;
-  const latest = useRef({ request, wrapper });
+  // which the boxes switch, unless there are none
+  const body = request
+    ? JSON.stringify(boxless ? { ...request, wrapper } : request)
+    : null;
+  const latest = useRef({ request, wrapper, boxed });
   useEffect(() => {
-    latest.current = { request, wrapper };
+    latest.current = { request, wrapper, boxed };
   });
   useEffect(() => {
-    const { request: asked, wrapper: paper } = latest.current;
+    const { request: asked, wrapper: paper, boxed: has } = latest.current;
     if (!body || !asked) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
@@ -128,13 +134,18 @@ function useEmailPreview(
           body: JSON.stringify({
             ...asked,
             gift: { ...asked.gift, wrapper: paper },
+            boxes: !has,
           }),
           signal: controller.signal,
         });
         if (!response.ok) return;
         const data = await readStrapiJson<Partial<EmailPreview>>(response);
-        if (typeof data.html === "string") {
-          setPreview({ html: data.html, boxes: data.boxes ?? {} });
+        const { html, boxes } = data;
+        if (typeof html === "string") {
+          setPreview((before) => ({
+            html,
+            boxes: boxes ?? before?.boxes ?? {},
+          }));
         }
       } catch {
         // Aborted for a newer one, or offline: the last one stays.
@@ -166,6 +177,8 @@ interface GiftPreviewProps {
   /** What we'll say on the phone, for a call: its values for the CMS text */
   call: Record<string, React.ReactNode> | null;
   money: (cents: number) => string;
+  /** In a dialog: the frames shrink to keep it on the screen */
+  fit?: boolean;
 }
 
 /**
@@ -184,6 +197,7 @@ export default function GiftPreview({
   pageChoice,
   call,
   money,
+  fit = false,
 }: GiftPreviewProps) {
   const [tab, setTab] = useState<"email" | "page">("email");
   const email = useEmailPreview(request, wrapper);
@@ -213,7 +227,7 @@ export default function GiftPreview({
 
   if (call) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className={classes("flex flex-col gap-3", fit && "min-h-0")}>
         <h2 className="text-lg font-semibold text-slate-900">
           {texts.previewTitle}
         </h2>
@@ -247,7 +261,7 @@ export default function GiftPreview({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={classes("flex flex-col gap-3", fit && "min-h-0")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-slate-900">
           {texts.previewTitle}
@@ -270,11 +284,19 @@ export default function GiftPreview({
           onLoad={fill}
           // Nothing in it runs; the page may reach in, to fill it in.
           sandbox="allow-same-origin"
-          className="h-[70vh] w-full rounded-xl bg-slate-100 ring-1 ring-slate-200"
+          className={classes(
+            "h-[70vh] w-full rounded-xl bg-slate-100 ring-1 ring-slate-200",
+            fit && "min-h-0",
+          )}
         />
       ) : (
         page && (
-          <div className="h-[70vh] overflow-y-auto rounded-xl bg-white p-6 ring-1 ring-slate-200">
+          <div
+            className={classes(
+              "h-[70vh] overflow-y-auto rounded-xl bg-white p-6 ring-1 ring-slate-200",
+              fit && "min-h-0",
+            )}
+          >
             <GiftPage
               gift={page}
               texts={recipientTexts}
