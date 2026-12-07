@@ -418,6 +418,7 @@ export interface StrapiGiftShowcaseSection {
   buttons: StrapiButton[];
   emailHeading: string | null;
   emailText: string | null;
+  emailButtonText: string | null;
 }
 
 export interface StrapiHeaderSection {

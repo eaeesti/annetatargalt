@@ -75,8 +75,8 @@ export const DEFAULT_WRAPPER = "red-dots";
 
 /**
  * A paper's key, in its picture's address: the same for papers that look
- * the same, whatever their ids. The site works it out the same way (its
- * utils/gift-box-image) to know which paper to draw.
+ * the same, whatever their ids. The gift options give the site each
+ * paper with its key, so it knows which paper to draw.
  */
 export function wrapperKey({ paper, pattern, inks, ribbon }: GiftWrapper) {
   const sortedInks = Object.entries(inks).sort(([a], [b]) =>

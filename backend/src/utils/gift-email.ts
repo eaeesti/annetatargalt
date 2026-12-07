@@ -17,7 +17,7 @@ const FONT =
 /**
  * The wrapped box's picture, in pixels: as wide as the card, and ten rows
  * of the paper's pattern high. The site draws it (its /api/gift/box) to
- * the same measures (BOX_WIDTH and BOX_HEIGHT in its utils/gift-box-image).
+ * the same measures (BOX_WIDTH and BOX_HEIGHT in its utils/gift-box).
  */
 const BOX_WIDTH = 600;
 const BOX_HEIGHT = 240;

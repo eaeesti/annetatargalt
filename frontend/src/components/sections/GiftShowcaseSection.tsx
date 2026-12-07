@@ -1,11 +1,8 @@
 import Button from "../elements/Button";
 import Image from "../elements/Image";
 import Markdown from "../elements/Markdown";
-import { findGiftFormSection } from "@/utils/cms";
-import { giftSettings, type GiftOptions } from "@/utils/gift";
-import { boxPath } from "@/utils/gift-box";
-import { localeOf } from "@/utils/locale";
-import { getStrapiURL, readStrapiJson } from "@/utils/strapi";
+import { fetchGiftOptions, giftSettings } from "@/utils/gift";
+import { BOX_HEIGHT, BOX_WIDTH, boxPath } from "@/utils/gift-box";
 import type {
   StrapiGiftShowcaseSection,
   StrapiGlobal,
@@ -16,29 +13,12 @@ interface GiftShowcaseSectionProps extends StrapiGiftShowcaseSection {
 }
 
 /**
- * The paper the gift form starts with, as the backend offers it, kept an
- * hour: null when it can't say.
- */
-async function firstPaper() {
-  try {
-    const response = await fetch(getStrapiURL("/api/gift/options"), {
-      next: { revalidate: 3600 },
-    });
-    if (!response.ok) return null;
-    const { wrappers } = await readStrapiJson<GiftOptions>(response);
-    return wrappers[0] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The gift form shown off: beside a text, a phone with a gift's email as
  * its recipient sees it: the site's logo, the wrapped box (the email's own
- * picture of it) and, in words of the section's own that name no one, a
- * heading, a text and the gift form's button to open it. Only a picture:
- * nothing in the phone can be used. Nothing where the page's language has
- * no gift form, as the form wouldn't take one.
+ * picture of it, in the paper the gift form starts with) and, in words of
+ * the section's own that name no one, a heading, a text and a button. Only
+ * a picture: nothing in the phone can be used. Nothing on a site whose
+ * settings don't have all a gift needs, which the gift form wouldn't take.
  */
 export default async function GiftShowcaseSection({
   title,
@@ -46,13 +26,15 @@ export default async function GiftShowcaseSection({
   buttons,
   emailHeading,
   emailText,
+  emailButtonText,
   global,
 }: GiftShowcaseSectionProps) {
-  const [form, paper] = await Promise.all([
-    findGiftFormSection(localeOf(global)),
-    firstPaper(),
-  ]);
-  if (!form?.gift || !paper || !giftSettings(global)) return null;
+  if (!giftSettings(global)) return null;
+  const options = await fetchGiftOptions();
+  const first = options?.wrappers[0];
+  // The offered papers come first, so this is its own, not a kept one
+  const box = options?.boxes.find(({ wrapper }) => wrapper.id === first?.id);
+  if (!box) return null;
   const logo = global.navbar?.logo;
 
   return (
@@ -89,22 +71,22 @@ export default async function GiftShowcaseSection({
             <div className="w-full overflow-hidden rounded-xl bg-white shadow-xs">
               {/* oxlint-disable-next-line next/no-img-element -- the email's own picture, kept for good */}
               <img
-                src={boxPath(paper)}
-                width={600}
-                height={240}
+                src={boxPath(box.key)}
+                width={BOX_WIDTH}
+                height={BOX_HEIGHT}
                 alt=""
                 // Its middle, taller than at the phone's width
                 className="block h-44 w-full object-cover"
-                style={{ background: paper.paper }}
+                style={{ background: box.wrapper.paper }}
               />
               <div className="flex flex-col gap-3 px-5 pt-5 pb-6 text-[15px] leading-relaxed text-slate-700">
                 <h3 className="text-xl font-bold text-primary-700">
                   {emailHeading}
                 </h3>
                 {emailText && <p>{emailText}</p>}
-                {form.gift.openButtonText && (
+                {emailButtonText && (
                   <span className="mx-auto mt-1 rounded-lg bg-primary-700 px-6 py-2.5 font-semibold text-white">
-                    {form.gift.openButtonText}
+                    {emailButtonText}
                   </span>
                 )}
               </div>

@@ -139,6 +139,7 @@ export const PAGES: PageContent[] = [
         buttons: [button("Try the gift form", "/kingi")],
         emailHeading: "A gift for you!",
         emailText: "A donation was made in your name.",
+        emailButtonText: "Open it",
       },
       {
         __component: "sections.stats-section",

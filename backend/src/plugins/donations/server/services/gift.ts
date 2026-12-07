@@ -153,10 +153,11 @@ function deliveryLine(
   gift: Gift,
   emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
   estonian: Awaited<ReturnType<typeof findEmailConfig>>,
-  locale: Locale,
+  values: Record<string, string>,
+  paidBy: Date,
 ): string {
   // Sent with the receipt, or before it: its time had come by the payment.
-  const sentNow = gift.sendAt.getTime() <= Date.now();
+  const sentNow = gift.sendAt.getTime() <= paidBy.getTime();
   return format(
     textOf(
       emailConfig,
@@ -167,11 +168,7 @@ function deliveryLine(
           ? "giftDeliveryNowText"
           : "giftDeliveryLaterText",
     ) ?? "",
-    {
-      recipientName: gift.recipientName,
-      date: dayOf(gift.sendAt, locale),
-      time: timeOf(gift.sendAt),
-    },
+    values,
   );
 }
 
@@ -614,7 +611,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         (global && giftSettings(global)?.chooseDays) ?? FALLBACK_CHOOSE_DAYS,
       ),
     };
-    const delivery = deliveryLine(gift, emailConfig, estonian, locale);
+    const delivery = deliveryLine(
+      gift,
+      emailConfig,
+      estonian,
+      lineValues,
+      new Date(),
+    );
     const choice =
       gift.chooser === "recipient"
         ? format(
@@ -757,23 +760,24 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
     /**
      * What the gift form offers and allows, which it doesn't keep itself,
-     * and what the site draws for emails: the papers gifts already made
-     * have, which may be ones no longer offered, and the colours of bows
-     * (the papers' ribbons, and theirs), which emails sent before the box
-     * was one picture show.
+     * and what the site draws for emails: the box's picture in each paper
+     * by its key (wrapperKey), the papers offered first, in their order,
+     * then those only gifts already made have, and the colours of bows
+     * (all their ribbons), which emails sent before the box was one
+     * picture show.
      */
     async options() {
-      const [kept, keptRibbons] = await Promise.all([
-        giftsRepository.findWrappers(),
-        giftsRepository.findRibbons(),
-      ]);
-      const ribbons = new Set([
-        ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
-        ...keptRibbons,
-      ]);
+      const papers = [
+        ...GIFT_WRAPPERS,
+        ...(await giftsRepository.findWrappers()),
+      ];
+      const boxes = new Map(
+        papers.map((wrapper) => [wrapperKey(wrapper), wrapper]),
+      );
+      const ribbons = new Set(papers.map(({ ribbon }) => ribbon));
       return {
         wrappers: GIFT_WRAPPERS,
-        keptWrappers: kept,
+        boxes: [...boxes].map(([key, wrapper]) => ({ key, wrapper })),
         ribbons: [...ribbons],
         messageMaxLength: MESSAGE_MAX_LENGTH,
         scheduleDays: SCHEDULE_DAYS,
@@ -792,7 +796,21 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (!emailConfig) return "";
       const estonian =
         locale === "et" ? null : await findEmailConfig(strapi, "et");
-      return deliveryLine(gift, emailConfig, estonian, locale);
+      const chooseDays = (await settings())?.chooseDays ?? FALLBACK_CHOOSE_DAYS;
+      // As the receipt said it when it was paid for, whenever the page is
+      // looked at: by when the gift was made, the closest to that it knows
+      return deliveryLine(
+        gift,
+        emailConfig,
+        estonian,
+        {
+          recipientName: gift.recipientName,
+          date: dayOf(gift.sendAt, locale),
+          time: timeOf(gift.sendAt),
+          chooseDays: String(chooseDays),
+        },
+        gift.createdAt,
+      );
     },
 
     /**
