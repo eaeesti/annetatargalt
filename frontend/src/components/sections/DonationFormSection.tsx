@@ -1,5 +1,6 @@
 import { DonationSection } from "../lazy";
 import { findGiftFormPath } from "@/utils/cms";
+import { giftSettings } from "@/utils/gift";
 import { localeOf } from "@/utils/locale";
 import type {
   StrapiDonationSection,
@@ -22,9 +23,11 @@ export default async function DonationFormSection({
   global,
   page,
 }: DonationFormSectionProps) {
-  const giftFormPath = section.giftLinkText
-    ? await findGiftFormPath(localeOf(global))
-    : null;
+  // Not to a gift form that wouldn't show, without all a gift needs
+  const giftFormPath =
+    section.giftLinkText && giftSettings(global)
+      ? await findGiftFormPath(localeOf(global))
+      : null;
   return (
     <DonationSection
       {...section}

@@ -33,7 +33,7 @@ export default async function GiftShowcaseSection({
   const options = await fetchGiftOptions();
   const first = options?.wrappers[0];
   // The offered papers come first, so this is its own, not a kept one
-  const box = options?.boxes.find(({ wrapper }) => wrapper.id === first?.id);
+  const box = options?.boxes?.find(({ wrapper }) => wrapper.id === first?.id);
   if (!box) return null;
   const logo = global.navbar?.logo;
 

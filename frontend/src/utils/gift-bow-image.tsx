@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import Bow from "@/components/elements/gift/Bow";
 import { fetchGiftOptions } from "./gift";
+import { SCALE, notFound, png } from "./gift-picture";
 import {
   BOW_HEIGHT,
   BOW_STRIP_HEIGHT,
@@ -18,9 +19,6 @@ import {
  * has a new version, and with it new addresses.
  */
 
-/** Drawn at twice its size, for sharp screens. */
-const SCALE = 2;
-
 /**
  * The pictures drawn already, by address: each is the same for good, and
  * drawing one takes a tenth of a second, which the gift form asks of every
@@ -28,15 +26,6 @@ const SCALE = 2;
  * few hundred at most.
  */
 const drawn = new Map<string, ArrayBuffer>();
-
-/** A picture as a PNG, for browsers and mail proxies to keep for good. */
-const png = (picture: ArrayBuffer) =>
-  new Response(picture, {
-    headers: {
-      "Content-Type": "image/png",
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
 
 /**
  * The colours bows are drawn in ("dc2626"): the papers' ribbons, and those
@@ -96,11 +85,11 @@ export async function bowPicture(
   address: string,
 ): Promise<Response> {
   if (!/^[0-9a-f]{6}$/i.test(colour)) {
-    return new Response(null, { status: 404 });
+    return notFound();
   }
   const known = await ribbons();
   if (known && !known.has(colour.toLowerCase())) {
-    return new Response(null, { status: 404 });
+    return notFound();
   }
   const kept = drawn.get(address);
   if (kept) return png(kept);

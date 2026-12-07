@@ -755,6 +755,11 @@ describe("the thank-you page's line on when a gift goes", () => {
       `${GIFT.recipientName} gets it now.`,
     );
   });
+
+  it("says nothing once the gift's names are forgotten", async () => {
+    const forgotten = { ...GIFT, recipientName: "", forgottenAt: NOW };
+    expect(await service.delivery(forgotten, "et")).toBe("");
+  });
 });
 
 describe("a recipient whose time ran out", () => {
