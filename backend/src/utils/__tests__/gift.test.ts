@@ -381,7 +381,8 @@ describe("giftEmail", () => {
     // The first text in it, before the paper's pattern
     const first = html.indexOf("Mari, sulle on kingitus! Jaan annetas");
     expect(first).toBeGreaterThan(-1);
-    expect(first).toBeLessThan(html.indexOf("❄"));
+    const [character = ""] = Object.keys(content.wrapper.inks);
+    expect(first).toBeLessThan(html.indexOf(character));
   });
 
   it("escapes the donor's message and keeps its lines", () => {
@@ -401,9 +402,24 @@ describe("giftEmail", () => {
         expect(html).toContain(character);
       }
     }
-    expect(giftEmail(content).html).toContain(
-      'src="https://example.org/api/gift/bow/0369a1/0"',
-    );
+    // Each strip in three pieces of the bow alone, over the email's own
+    // paper and ribbon
+    const { html } = giftEmail(content);
+    for (const piece of [0, 1, 2]) {
+      expect(html).toContain(
+        `src="https://example.org/api/gift/bow/0369a1/0/${piece}"`,
+      );
+    }
+  });
+
+  it("draws no pattern character Gmail would turn into an emoji", () => {
+    // Unicode's Emoji property, as Gmail goes by
+    const emoji = /\p{Emoji}/u;
+    for (const { pattern } of GIFT_WRAPPERS) {
+      for (const character of pattern.join("").replaceAll(" ", "")) {
+        expect(emoji.test(character), character).toBe(false);
+      }
+    }
   });
 
   it("has the button's link", () => {

@@ -26,9 +26,13 @@ const ROWS_BELOW_BOW = 2;
 /**
  * The bow, in strips a row high, each only as wide as the bow is in that
  * row, so that the pattern runs up to it on either side: the third goes
- * along the ribbon across. The site draws them (its /api/gift/bow), and
- * measures them the same (BOW_STRIPS in its utils/gift-bow): change one,
- * change the other.
+ * along the ribbon across. Each strip is in three pieces, beside the ribbon
+ * down, on it and beside it again, which have the bow alone: the paper and
+ * the ribbons under it are the email's own, so that a mail app that
+ * recolours the box, as for a dark mode, recolours all of it alike. The
+ * site draws them (its /api/gift/bow), and measures them the same
+ * (BOW_STRIPS and bowPieces in its utils/gift-bow): change one, change the
+ * other.
  */
 const BOW_STRIP_WIDTHS = [150, 158, 158, 166, 176, 138];
 const RIBBON_STRIP = 2;
@@ -38,7 +42,7 @@ const RIBBON_STRIP = 2;
  * addresses. Raised with the site's (BOW_VERSION in its utils/gift-bow)
  * whenever the drawing changes.
  */
-export const BOW_VERSION = 2;
+export const BOW_VERSION = 3;
 /**
  * The pattern's grid: each character in a cell this wide, so that where it
  * falls is known to the pixel, whatever the font. Enough cells to fill the
@@ -129,7 +133,7 @@ const table = (rows: string) =>
  * across, and the bow where they cross, in strips of pictures with the
  * pattern up to them (BOW_STRIP_WIDTHS). The pattern is one grid through
  * all of it (patternRow); the ribbon across is a strip of its own. Without
- * pictures, the paper's colour shows where the bow is.
+ * pictures, the paper and the ribbons show where the bow is.
  */
 export function giftBox(wrapper: GiftWrapper, bowUrl: string): string {
   const { ribbon } = wrapper;
@@ -143,8 +147,15 @@ export function giftBox(wrapper: GiftWrapper, bowUrl: string): string {
       i === RIBBON_STRIP
         ? cell(ribbon, null, RIBBON)
         : paper(wrapper, s, row, 1, width / 2);
-    const strip = `<td width="${width}" bgcolor="${wrapper.paper}" style="background: ${wrapper.paper}; width: ${width}px; padding: 0; line-height: 0;"><img src="${sanitize(`${bowUrl}/${i}`)}" width="${width}" height="${ROW}" alt="" style="display: block; border: 0; width: ${width}px; height: ${ROW}px;"></td>`;
-    return table(`<tr>${side("left")}${strip}${side("right")}</tr>`);
+    // The pieces, over the paper beside the ribbon down, or the ribbon
+    // across, and the ribbon down
+    const under = i === RIBBON_STRIP ? ribbon : wrapper.paper;
+    const piece = (part: number, pieceWidth: number, colour: string) =>
+      `<td width="${pieceWidth}" bgcolor="${colour}" style="background: ${colour}; width: ${pieceWidth}px; padding: 0; line-height: 0;"><img src="${sanitize(`${bowUrl}/${i}/${part}`)}" width="${pieceWidth}" height="${ROW}" alt="" style="display: block; border: 0; width: ${pieceWidth}px; height: ${ROW}px;"></td>`;
+    const beside = (width - RIBBON) / 2;
+    return table(
+      `<tr>${side("left")}${piece(0, beside, under)}${piece(1, RIBBON, ribbon)}${piece(2, beside, under)}${side("right")}</tr>`,
+    );
   });
   return [
     edge(0, ROWS_ABOVE_BOW),
