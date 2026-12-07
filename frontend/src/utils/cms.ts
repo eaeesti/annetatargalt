@@ -422,6 +422,20 @@ export async function findGiftFormSection(
   }
 }
 
+/**
+ * The path of the gift form's page in a language, for links to it: null
+ * when the language has none on the site, or the CMS can't be read.
+ */
+export async function findGiftFormPath(locale: Locale): Promise<string | null> {
+  try {
+    const slug = await findGiftFormSlug(locale, "published");
+    return slug ? pagePath(slug, locale) : null;
+  } catch (error) {
+    console.error(`The gift form couldn't be found: ${error}`);
+    return null;
+  }
+}
+
 /** The path of the gift's own page in a language, if any. */
 async function findGiftPage(locale: Locale): Promise<string | null> {
   const pages = await fetchAllAPI<{

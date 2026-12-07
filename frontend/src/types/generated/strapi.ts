@@ -290,6 +290,7 @@ export interface StrapiDonationSection {
   id: number;
   __component: "sections.donation-section";
   title: string | null;
+  giftLinkText: string | null;
   firstNameText: string | null;
   lastNameText: string | null;
   emailText: string | null;

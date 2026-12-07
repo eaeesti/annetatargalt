@@ -102,6 +102,14 @@ async function payForGift(page: Page, email: string, company = false) {
 }
 
 test.describe("a gift", () => {
+  test("is linked to beside the donation form's title", async ({ page }) => {
+    await page.goto("/anneta");
+    await page.getByRole("link", { name: "Gift link text" }).click();
+    await expect(
+      page.getByRole("heading", { name: TEXT.giftTitle }),
+    ).toBeVisible();
+  });
+
   test("shown off on the front page, and leads to the form", async ({
     page,
   }) => {

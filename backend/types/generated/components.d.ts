@@ -474,6 +474,7 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     emailText: Schema.Attribute.String;
     firstNameText: Schema.Attribute.String;
     gift: Schema.Attribute.Component<'elements.gift-form', false>;
+    giftLinkText: Schema.Attribute.String;
     idCodeDescription: Schema.Attribute.String;
     idCodeErrorText: Schema.Attribute.String;
     idCodeText: Schema.Attribute.String;

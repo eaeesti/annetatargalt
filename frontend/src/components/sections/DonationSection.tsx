@@ -29,7 +29,11 @@ import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
 import { classes } from "@/utils/react";
-import { ArrowLeftIcon, PencilIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowLeftIcon,
+  GiftIcon,
+  PencilIcon,
+} from "@heroicons/react/24/outline";
 import CauseChooser, {
   activeCauses,
   causeChooserTexts,
@@ -68,6 +72,8 @@ import {
 interface DonationSectionProps extends StrapiDonationSection {
   global: StrapiGlobal;
   page: StrapiPage;
+  /** Where its link to the gift form goes, if it has one (giftLinkText) */
+  giftFormPath?: string | null;
 }
 
 /**
@@ -743,9 +749,23 @@ function DonationForm({
               goOn();
             }}
           >
-            <h2 className="text-2xl font-bold tracking-tight text-primary-700 sm:text-3xl">
-              {props.title}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <h2 className="text-2xl font-bold tracking-tight text-primary-700 sm:text-3xl">
+                {props.title}
+              </h2>
+              {props.giftLinkText && props.giftFormPath && (
+                <Button
+                  type="text"
+                  size="link"
+                  href={props.giftFormPath}
+                  arrow={true}
+                  className="text-sm text-primary-700"
+                >
+                  <GiftIcon aria-hidden={true} className="h-4 w-4" />
+                  {props.giftLinkText}
+                </Button>
+              )}
+            </div>
             <DonationTypeChooser
               donationType={donation.type}
               setDonationType={(type) => setDonation({ ...donation, type })}
