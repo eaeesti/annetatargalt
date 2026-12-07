@@ -95,12 +95,10 @@ export interface StrapiGiftForm {
   ownSplitDescription: string | null;
   changeSplitText: string | null;
   recommendedSplitText: string | null;
-  chooseMyselfText: string | null;
   minimumAmountText: string | null;
   previewTitle: string | null;
   previewEmailText: string | null;
   previewPageText: string | null;
-  showPreviewText: string | null;
   callPreviewText: string | null;
   callPreviewIntro: string | null;
   openButtonText: string | null;
