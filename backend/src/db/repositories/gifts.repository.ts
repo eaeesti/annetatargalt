@@ -22,6 +22,7 @@ import {
   type Gift,
   type NewGift,
 } from "../schema";
+import type { GiftWrapper } from "../../utils/gift-wrappers";
 import { estonianDate, estonianMidnight } from "../../utils/estonian-time";
 
 /**
@@ -130,6 +131,14 @@ export class GiftsRepository {
    * one taken out of utils/gift-wrappers since may have a colour no paper
    * there has.
    */
+  async findWrappers(): Promise<GiftWrapper[]> {
+    const rows = await this.database
+      .selectDistinct({ wrapper: gifts.wrapper })
+      .from(gifts)
+      .where(isNotNull(gifts.wrapper));
+    return rows.flatMap(({ wrapper }) => (wrapper ? [wrapper] : []));
+  }
+
   async findRibbons(): Promise<string[]> {
     const rows = await this.database
       .selectDistinct({

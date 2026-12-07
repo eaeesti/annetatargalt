@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+
 /**
  * The wrapping papers a gift's email can have, and the page where it's
- * unwrapped. Plain colours and characters, which every email client shows,
- * and the bow, a picture the site draws in the ribbon's colour. The site
- * gets these from the backend, so both draw the same paper.
+ * unwrapped: colours, and a pattern of characters, which the site draws,
+ * as shapes in the email's picture of the box. The site gets these from
+ * the backend, so both draw the same paper.
  *
  * No character is one Unicode counts as an emoji, which Gmail draws as its
  * own picture: ♥ and ❄ are, ♡ and ❅ aren't.
@@ -72,6 +74,21 @@ export const GIFT_WRAPPERS: GiftWrapper[] = [
 ];
 
 export const DEFAULT_WRAPPER = "red-dots";
+
+/**
+ * A paper's key, in its picture's address: the same for papers that look
+ * the same, whatever their ids. The site works it out the same way (its
+ * utils/gift-box-image) to know which paper to draw.
+ */
+export function wrapperKey({ paper, pattern, inks, ribbon }: GiftWrapper) {
+  const sortedInks = Object.entries(inks).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return createHash("sha256")
+    .update(JSON.stringify([paper, pattern, sortedInks, ribbon]))
+    .digest("hex")
+    .slice(0, 16);
+}
 
 export function giftWrapper(id: string | null | undefined): GiftWrapper {
   return (

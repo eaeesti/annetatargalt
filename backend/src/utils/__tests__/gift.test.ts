@@ -9,7 +9,7 @@ import {
   validatePhone,
 } from "../gift";
 import { giftEmail } from "../gift-email";
-import { GIFT_WRAPPERS, giftWrapper } from "../gift-wrappers";
+import { GIFT_WRAPPERS, giftWrapper, wrapperKey } from "../gift-wrappers";
 import { idFromSignedToken, signedIdToken } from "../signed-id";
 
 // 5 December 2026, 18:00 in Tallinn
@@ -362,7 +362,7 @@ describe("giftEmail", () => {
   const content = {
     locale: "et" as const,
     wrapper: giftWrapper("frost"),
-    bowUrl: "https://example.org/api/gift/bow/0369a1",
+    boxUrl: "https://example.org/api/gift/box/1/0123456789abcdef",
     logo: null,
     footer: "Anneta Targalt",
     heading: "Mari, sulle on kingitus!",
@@ -376,13 +376,12 @@ describe("giftEmail", () => {
     about: null,
   };
 
-  it("gives inboxes its heading and first words to show, not the paper", () => {
+  it("gives inboxes its heading and first words to show", () => {
     const { html } = giftEmail(content);
-    // The first text in it, before the paper's pattern
+    // The first text in it
     const first = html.indexOf("Mari, sulle on kingitus! Jaan annetas");
     expect(first).toBeGreaterThan(-1);
-    const [character = ""] = Object.keys(content.wrapper.inks);
-    expect(first).toBeLessThan(html.indexOf(character));
+    expect(first).toBeLessThan(html.indexOf("<h1"));
   });
 
   it("escapes the donor's message and keeps its lines", () => {
@@ -393,23 +392,25 @@ describe("giftEmail", () => {
     expect(text).toContain("Fond: 50 €");
   });
 
-  it("draws every paper, with its bow in strips", () => {
-    for (const wrapper of GIFT_WRAPPERS) {
-      const { html } = giftEmail({ ...content, wrapper });
-      expect(html).toContain(wrapper.paper);
-      expect(html).toContain(wrapper.ribbon);
-      for (const character of Object.keys(wrapper.inks)) {
-        expect(html).toContain(character);
-      }
-    }
-    // Each strip in three pieces of the bow alone, over the email's own
-    // paper and ribbon
+  it("shows the box as one picture, on the paper's colour", () => {
     const { html } = giftEmail(content);
-    for (const piece of [0, 1, 2]) {
-      expect(html).toContain(
-        `src="https://example.org/api/gift/bow/0369a1/0/${piece}"`,
-      );
+    expect(html).toContain(
+      'src="https://example.org/api/gift/box/1/0123456789abcdef"',
+    );
+    expect(html).toContain(`bgcolor="${content.wrapper.paper}"`);
+    // Not the pattern's characters, which mail apps draw each their way
+    for (const character of Object.keys(content.wrapper.inks)) {
+      expect(html).not.toContain(character);
     }
+  });
+
+  it("keys papers by how they look, not by their ids", () => {
+    const frost = giftWrapper("frost");
+    expect(wrapperKey(frost)).toMatch(/^[0-9a-f]{16}$/);
+    expect(wrapperKey({ ...frost, id: "other" })).toBe(wrapperKey(frost));
+    expect(wrapperKey({ ...frost, ribbon: "#000000" })).not.toBe(
+      wrapperKey(frost),
+    );
   });
 
   it("draws no pattern character Gmail would turn into an emoji", () => {

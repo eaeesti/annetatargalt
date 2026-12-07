@@ -588,22 +588,20 @@ test.describe("a gift, every other way", () => {
     // Past the time it waits before asking, had the switch asked
     await page.waitForTimeout(600);
     expect(asked).toEqual([]);
-    // Its bow, in strips the site draws: each one there, none refused for
-    // a drawing of the bow or a strip the site doesn't have
-    const strips = preview.locator('img[src*="/api/gift/bow/"]');
-    await expect(strips.first()).toBeVisible();
-    for (const strip of await strips.all()) {
-      await expect
-        .poll(() =>
-          strip.evaluate(
-            (img) =>
-              img instanceof HTMLImageElement &&
-              img.complete &&
-              img.naturalWidth > 0,
-          ),
-        )
-        .toBe(true);
-    }
+    // The box, one picture the site draws: there, not refused for a
+    // drawing or a paper the site doesn't have
+    const box = preview.locator('img[src*="/api/gift/box/"]');
+    await expect(box).toHaveCount(1);
+    await expect
+      .poll(() =>
+        box.evaluate(
+          (img) =>
+            img instanceof HTMLImageElement &&
+            img.complete &&
+            img.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
   });
 });
 

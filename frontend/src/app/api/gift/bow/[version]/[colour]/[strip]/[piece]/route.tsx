@@ -10,8 +10,8 @@ interface Context {
   }>;
 }
 
-// A piece of a strip of the bow on a gift's email, the bow alone (see
-// bowPieces), in its ribbon's colour ("dc2626"). Only for this drawing's
+// A piece of a strip of the bow on a gift's email sent before the box was
+// one picture (utils/gift-box-image), the bow alone (see bowPieces), in its ribbon's colour ("dc2626"). Only for this drawing's
 // version: another's pieces aren't drawn, rather than this one's in their
 // places.
 export async function GET(_request: Request, { params }: Context) {
