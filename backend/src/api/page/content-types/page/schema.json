@@ -68,7 +68,8 @@
         "sections.map-section",
         "sections.income-calculator-section",
         "sections.email-preferences-section",
-        "sections.gift-open-section"
+        "sections.gift-open-section",
+        "sections.gift-showcase-section"
       ],
       "pluginOptions": {
         "i18n": {

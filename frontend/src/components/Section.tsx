@@ -18,6 +18,7 @@ import TestimonialsSection from "./sections/TestimonialsSection";
 import TextSection from "./sections/TextSection";
 import GiftFormSection from "./sections/GiftFormSection";
 import GiftOpenSection from "./sections/GiftOpenSection";
+import GiftShowcaseSection from "./sections/GiftShowcaseSection";
 // the sections that run in the browser, loaded only on pages that show them
 import {
   CampaignSection,
@@ -86,6 +87,8 @@ export default function Section({
       );
     case "sections.gift-open-section":
       return <GiftOpenSection {...section} global={global} />;
+    case "sections.gift-showcase-section":
+      return <GiftShowcaseSection {...section} global={global} />;
     case "sections.thank-you-section":
       return <ThankYouSection {...section} global={global} />;
     case "sections.power-section":

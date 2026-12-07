@@ -1,0 +1,27 @@
+{
+  "collectionName": "components_sections_gift_showcase_sections",
+  "info": {
+    "displayName": "GiftShowcaseSection",
+    "description": "The gift form shown off: a title, a text and buttons, beside a phone with the email a gift's recipient gets, with this heading and text instead of its own, which name people"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "richtext"
+    },
+    "buttons": {
+      "type": "component",
+      "repeatable": true,
+      "component": "elements.button"
+    },
+    "emailHeading": {
+      "type": "string"
+    },
+    "emailText": {
+      "type": "text"
+    }
+  }
+}

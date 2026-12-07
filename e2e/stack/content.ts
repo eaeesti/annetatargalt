@@ -82,6 +82,7 @@ export const TEXT = {
   giftChosenSubject: "Your gift was chosen for by",
   giftDefaultedSubject: "Your gift went as we recommend",
   giftChosenTitle: "Thank you! It goes here:",
+  giftShowcaseTitle: "Gift a donation",
 };
 
 /** Where a gift goes until its recipient chooses. */
@@ -131,6 +132,13 @@ export const PAGES: PageContent[] = [
         title: TEXT.heroTitle,
         subtitle: "Placeholder subtitle for the tests.",
         buttons: [button("Donate now", "/anneta")],
+      },
+      {
+        __component: "sections.gift-showcase-section",
+        title: TEXT.giftShowcaseTitle,
+        buttons: [button("Try the gift form", "/kingi")],
+        emailHeading: "A gift for you!",
+        emailText: "A donation was made in your name.",
       },
       {
         __component: "sections.stats-section",

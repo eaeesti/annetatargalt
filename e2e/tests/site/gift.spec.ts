@@ -102,6 +102,28 @@ async function payForGift(page: Page, email: string, company = false) {
 }
 
 test.describe("a gift", () => {
+  test("shown off on the front page, and leads to the form", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const showcase = page.locator("section", {
+      has: page.getByRole("heading", { name: TEXT.giftShowcaseTitle }),
+    });
+    // A picture of the email its recipient gets, in words of its own
+    const email = showcase.frameLocator("iframe");
+    await expect(
+      email.locator("h1", { hasText: "A gift for you!" }),
+    ).toBeVisible();
+    await expect(
+      email.getByText("A donation was made in your name."),
+    ).toBeVisible();
+
+    await showcase.getByRole("link", { name: "Try the gift form" }).click();
+    await expect(
+      page.getByRole("heading", { name: TEXT.giftTitle }),
+    ).toBeVisible();
+  });
+
   test("by email, opened and chosen for by its recipient", async ({ page }) => {
     const donor = uniqueEmail();
     const friend = uniqueEmail("friend");

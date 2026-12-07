@@ -589,6 +589,21 @@ export interface SectionsGiftOpenSection extends Struct.ComponentSchema {
   attributes: {};
 }
 
+export interface SectionsGiftShowcaseSection extends Struct.ComponentSchema {
+  collectionName: 'components_sections_gift_showcase_sections';
+  info: {
+    description: "The gift form shown off: a title, a text and buttons, beside a phone with the email a gift's recipient gets, with this heading and text instead of its own, which name people";
+    displayName: 'GiftShowcaseSection';
+  };
+  attributes: {
+    buttons: Schema.Attribute.Component<'elements.button', true>;
+    description: Schema.Attribute.RichText;
+    emailHeading: Schema.Attribute.String;
+    emailText: Schema.Attribute.Text;
+    title: Schema.Attribute.String;
+  };
+}
+
 export interface SectionsHeaderSection extends Struct.ComponentSchema {
   collectionName: 'components_sections_header_sections';
   info: {
@@ -925,6 +940,7 @@ declare module '@strapi/strapi' {
       'sections.faq-section': SectionsFaqSection;
       'sections.foreign-donation-section': SectionsForeignDonationSection;
       'sections.gift-open-section': SectionsGiftOpenSection;
+      'sections.gift-showcase-section': SectionsGiftShowcaseSection;
       'sections.header-section': SectionsHeaderSection;
       'sections.hero-section': SectionsHeroSection;
       'sections.income-calculator-section': SectionsIncomeCalculatorSection;

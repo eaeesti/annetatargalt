@@ -1499,6 +1499,7 @@ export interface ApiPagePage extends Struct.CollectionTypeSchema {
         'sections.income-calculator-section',
         'sections.email-preferences-section',
         'sections.gift-open-section',
+        'sections.gift-showcase-section',
       ]
     > &
       Schema.Attribute.SetPluginOptions<{
