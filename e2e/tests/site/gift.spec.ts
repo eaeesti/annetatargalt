@@ -14,6 +14,7 @@ import {
   giftOf,
   newsletterOf,
   outOfTime,
+  splitOf,
 } from "../../helpers/db.ts";
 import { emailsTo, uniqueEmail, waitForEmail } from "../../helpers/fakes.ts";
 import { choose } from "../../helpers/page.ts";
@@ -135,7 +136,9 @@ test.describe("a gift", () => {
     const receipt = await waitForEmail(donor, TEXT.giftConfirmationSubject);
     expect(receipt.text).toContain("Mari gets it now.");
     expect(receipt.text).toContain("Mari has 7 days to choose.");
-    expect(receipt.text).toContain(`${ORGS.fund.title}: 18€`);
+    // Not the split it has until she does, which may not be where it goes
+    expect(receipt.text).not.toContain("Where it goes:");
+    expect(receipt.html).not.toContain(ORGS.fund.title);
     const subjects = (await emailsTo(donor)).map(({ subject }) => subject);
     expect(subjects).not.toContain(TEXT.confirmationSubject);
 
@@ -185,9 +188,11 @@ test.describe("a gift", () => {
     await g.next.click();
     await payForGift(page, donor);
 
+    // Kept with the donation, though the receipt doesn't show it while the
+    // recipient may still choose
     const receipt = await waitForEmail(donor, TEXT.giftConfirmationSubject);
-    expect(receipt.text).toContain(`${ORGS.climateFund.title}: 30€`);
-    expect(receipt.text).not.toContain(ORGS.fund.title);
+    expect(receipt.text).not.toContain(ORGS.climateFund.title);
+    expect(splitOf(donor)).toEqual({ [ORGS.climateFund.internalId]: 3000 });
     await waitForEmail(friend, `${TEXT.giftSubject} Jaan`);
   });
 
@@ -217,7 +222,8 @@ test.describe("a gift", () => {
     expect(receipt.text).toContain(
       `Mari gets it on ${estonianDay(day)} at 09:00.`,
     );
-    expect(receipt.text).toContain(`${ORGS.fund.title}: 30€`);
+    // The donor chose: its split, under its title
+    expect(receipt.text).toContain(`Where it goes:\n${ORGS.fund.title}: 30€`);
     // Its day hasn't come.
     expect(await emailsTo(friend)).toHaveLength(0);
   });
@@ -544,6 +550,8 @@ test.describe("a gift, every other way", () => {
     await expect(
       preview.locator('[data-preview="box"] td[bgcolor="#c8a27a"]').first(),
     ).toBeVisible();
+    // Past the time it waits before asking, had the switch asked
+    await page.waitForTimeout(600);
     expect(asked).toEqual([]);
     // Its bow, in strips the site draws: each one there, none refused for
     // a drawing of the bow or a strip the site doesn't have

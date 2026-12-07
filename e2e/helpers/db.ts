@@ -109,6 +109,27 @@ export function giftField(giftId: number, column: string): string {
   return value ?? "";
 }
 
+/**
+ * Where the last donation from this address goes, as the database has it:
+ * cents by organization.
+ */
+export function splitOf(donorEmail: string): Record<string, number> {
+  const rows = sql(
+    `SELECT od.organization_internal_id || '=' || od.amount
+      FROM organization_donations od
+      WHERE od.donation_id = (SELECT d.id FROM donations d
+        JOIN donors o ON o.id = d.donor_id
+        WHERE o.email = :'email' ORDER BY d.id DESC LIMIT 1)`,
+    { email: donorEmail },
+  );
+  return Object.fromEntries(
+    rows.map((row) => {
+      const [organization = "", cents = "0"] = row.split("=");
+      return [organization, Number(cents)];
+    }),
+  );
+}
+
 /** Whether the donor with this address gets the newsletter. */
 export function newsletterOf(email: string): boolean {
   const [value] = sql(

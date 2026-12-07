@@ -20,6 +20,23 @@ interface Context {
 const SCALE = 2;
 
 /**
+ * The strips drawn already, by colour and strip ("dc2626/0"): each is the
+ * same picture for good, and drawing one takes a tenth of a second, which
+ * the gift form asks of every visitor for every paper's. Only of the
+ * papers' colours, so there are a few dozen at most.
+ */
+const drawn = new Map<string, ArrayBuffer>();
+
+/** A strip as a PNG, for browsers and mail proxies to keep for good. */
+const png = (picture: ArrayBuffer) =>
+  new Response(picture, {
+    headers: {
+      "Content-Type": "image/png",
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+
+/**
  * The colours bows are drawn in ("dc2626"): the papers' ribbons, and those
  * of papers only gifts already made still have, whose emails show them. No
  * other is drawn. Null when the backend can't say, when any is.
@@ -58,6 +75,9 @@ export async function GET(_request: Request, { params }: Context) {
   if (known && !known.has(colour.toLowerCase())) {
     return new Response(null, { status: 404 });
   }
+  const key = `${colour.toLowerCase()}/${index}`;
+  const kept = drawn.get(key);
+  if (kept) return png(kept);
   const width = strip.width * SCALE;
   const height = BOW_STRIP_HEIGHT * SCALE;
   const ribbon = `#${colour.toLowerCase()}`;
@@ -66,7 +86,7 @@ export async function GET(_request: Request, { params }: Context) {
   // which the drawing tool then cuts the bow's shapes wrongly with: the
   // picture's edges crop it anyway.)
   const across = (BOW_WIDTH - strip.width) / 2;
-  return new ImageResponse(
+  const picture = await new ImageResponse(
     <div style={{ display: "flex", width, height }}>
       <div
         style={{
@@ -105,10 +125,8 @@ export async function GET(_request: Request, { params }: Context) {
         />
       </div>
     </div>,
-    {
-      width,
-      height,
-      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
-    },
-  );
+    { width, height },
+  ).arrayBuffer();
+  if (known) drawn.set(key, picture);
+  return png(picture);
 }
