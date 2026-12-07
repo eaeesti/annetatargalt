@@ -376,6 +376,14 @@ describe("giftEmail", () => {
     about: null,
   };
 
+  it("gives inboxes its heading and first words to show, not the paper", () => {
+    const { html } = giftEmail(content);
+    // The first text in it, before the paper's pattern
+    const first = html.indexOf("Mari, sulle on kingitus! Jaan annetas");
+    expect(first).toBeGreaterThan(-1);
+    expect(first).toBeLessThan(html.indexOf("❄"));
+  });
+
   it("escapes the donor's message and keeps its lines", () => {
     const { html, text } = giftEmail(content);
     expect(html).toContain("&lt;b&gt;Häid&lt;/b&gt;<br>jõule!");

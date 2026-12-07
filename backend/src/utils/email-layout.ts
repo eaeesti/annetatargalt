@@ -19,6 +19,11 @@ interface EmailLayoutOptions {
    * padded HTML, as a gift's wrapped box.
    */
   cardTop?: string;
+  /**
+   * What an inbox shows of it beside the subject, as plain text: without
+   * it, the first text in the email, which may be a gift paper's pattern.
+   */
+  preview?: string;
 }
 
 /** How wide the white card is, at most, and its padding, in pixels. */
@@ -85,7 +90,13 @@ export function emailLayout({
   footer,
   preferences,
   cardTop,
+  preview,
 }: EmailLayoutOptions): string {
+  // Hidden, and followed by blank characters, so that an inbox doesn't go
+  // on into what comes after it
+  const previewText = preview
+    ? `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">${sanitize(preview)}${"&#847;&zwnj;&nbsp;".repeat(100)}</div>\n`
+    : "";
   const topRow = cardTop
     ? `<tr><td style="background: #ffffff; border-radius: 12px 12px 0 0; padding: 0; overflow: hidden;">${cardTop}</td></tr>`
     : "";
@@ -114,7 +125,7 @@ export function emailLayout({
 <style>${BODY_STYLES}</style>
 </head>
 <body style="margin: 0; padding: 0; background: ${BACKGROUND};">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background: ${BACKGROUND};">
+${previewText}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background: ${BACKGROUND};">
 <tr><td align="center" style="padding: 32px 12px;">
 <!--[if mso]><table role="presentation" width="${CARD_WIDTH}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: ${CARD_WIDTH}px;">

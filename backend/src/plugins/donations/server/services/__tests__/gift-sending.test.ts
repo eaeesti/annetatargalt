@@ -764,6 +764,35 @@ describe("a gift's payment", () => {
     expect(await service.afterPaid(70)).toBe(true);
     expect(sendEmail).toHaveBeenCalled();
   });
+
+  it("has a receipt without the split its recipient may still change", async () => {
+    emailConfig.value = {
+      ...emailConfig.value,
+      giftConfirmationSubject: "Kingitus on teel",
+      giftConfirmationText: "Aitäh! <%= split %>",
+      giftSummaryTitle: "Annetus jaguneb nii:",
+    };
+    donors.findById.mockResolvedValue({ id: 5, email: "jaan@example.com" });
+    repo.findByDonationId.mockResolvedValueOnce(GIFT);
+    await service.afterPaid(70);
+    expect(sendEmail).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({ split: "", splitHtml: "" }),
+      }),
+    );
+    // One the donor chose for has it
+    repo.findByDonationId.mockResolvedValueOnce({ ...GIFT, chooser: "donor" });
+    await service.afterPaid(70);
+    expect(sendEmail).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          split: expect.stringContaining("Annetus jaguneb nii:\n"),
+        }),
+      }),
+    );
+  });
 });
 
 describe("a gift's email in a language whose texts aren't written", () => {
