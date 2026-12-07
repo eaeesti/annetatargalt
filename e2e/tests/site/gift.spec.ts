@@ -529,6 +529,17 @@ test.describe("a gift, every other way", () => {
     }
     const preview = page.frameLocator("iframe");
     await expect(preview.getByText(", a gift for you")).toBeVisible();
+    // Switched in the email at once, without asking the backend again
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/gift/preview"))
+        asked.push(request.url());
+    });
+    await pickPaper(page, "Südamed pruunil paberil");
+    await expect(
+      preview.locator('[data-preview="box"] td[bgcolor="#c8a27a"]').first(),
+    ).toBeVisible();
+    expect(asked).toEqual([]);
     // Its bow, in strips the site draws: each one there, none refused for
     // a drawing of the bow or a strip the site doesn't have
     const strips = preview.locator('img[src*="/api/gift/bow/"]');

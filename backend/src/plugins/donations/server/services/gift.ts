@@ -38,7 +38,7 @@ import {
   type GiftInput,
   type GiftSettings,
 } from "../../../../utils/gift";
-import { BOW_VERSION, giftEmail } from "../../../../utils/gift-email";
+import { BOW_VERSION, giftBox, giftEmail } from "../../../../utils/gift-email";
 import {
   GIFT_WRAPPERS,
   giftWrapper,
@@ -998,6 +998,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
                 }))
                 .filter(({ amount: a }) => a > 0)
             : [];
+      const wrapper = giftWrapper(str(gift.wrapper, 32));
       // What the donor types goes in as they type, without asking again:
       // the email has places marked for it, the amount's too.
       const email = await recipientEmail(
@@ -1007,7 +1008,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           recipientName: marker("recipientName"),
           senderName: marker("senderName"),
           message: marker("message"),
-          wrapper: giftWrapper(str(gift.wrapper, 32)),
+          wrapper,
           locale: toLocale(gift.locale),
           chooser,
           chooseBy: null,
@@ -1024,7 +1025,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             `<span data-preview="${field}"${field === "message" ? ' style="white-space: pre-line;"' : ""}></span>`,
           );
       }
-      return { html };
+      // The paper too, which the donor may switch between at once: its box
+      // is marked, and every paper's comes with it
+      const box = giftBox(wrapper, bowUrl(wrapper));
+      html = html.split(box).join(`<div data-preview="box">${box}</div>`);
+      const boxes = Object.fromEntries(
+        GIFT_WRAPPERS.map((paper) => [paper.id, giftBox(paper, bowUrl(paper))]),
+      );
+      return { html, boxes };
     },
 
     /**

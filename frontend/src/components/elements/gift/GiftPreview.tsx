@@ -57,28 +57,85 @@ function fillIn(document: Document, values: PreviewValues) {
   }
 }
 
+/** The email as the backend makes it, and every paper's box for it. */
+interface EmailPreview {
+  html: string;
+  /** By paper: what goes in the place marked "box" */
+  boxes: Record<string, string>;
+}
+
+/**
+ * Puts the paper's box in the email, unless it's there already: at once,
+ * as the papers' pictures are loaded before (preloadPictures).
+ */
+function wrapIn(
+  document: Document,
+  boxes: Record<string, string>,
+  paper: string,
+) {
+  const place = document.querySelector<HTMLElement>('[data-preview="box"]');
+  const box = boxes[paper];
+  if (!place || !box || place.dataset.paper === paper) return;
+  place.innerHTML = box;
+  place.dataset.paper = paper;
+}
+
+/**
+ * Has the browser load every paper's pictures, the bow's strips, so that
+ * switching to one shows it whole at once: they're kept for good, under
+ * the same addresses as the email's.
+ */
+function preloadPictures(boxes: Record<string, string>) {
+  const template = document.createElement("template");
+  // Not loaded in a template: only the Images below load them
+  template.innerHTML = Object.values(boxes).join("");
+  for (const picture of template.content.querySelectorAll("img")) {
+    if (preloaded.has(picture.src)) continue;
+    preloaded.add(picture.src);
+    new Image().src = picture.src;
+  }
+}
+
+/** The pictures asked for already, in this tab. */
+const preloaded = new Set<string>();
+
 /**
  * The gift's email as the backend would send it, asked for again a moment
  * after the form changes how it looks. The one shown stays until the next
  * one comes.
  */
-function useEmailPreview(request: PreviewRequest | null): string | null {
-  const [html, setHtml] = useState<string | null>(null);
+function useEmailPreview(
+  request: PreviewRequest | null,
+  wrapper: string,
+): EmailPreview | null {
+  const [preview, setPreview] = useState<EmailPreview | null>(null);
+  // Asked again for only when what it's made of changes: not the paper,
+  // as every one's box comes with the email, which only starts on it
   const body = request ? JSON.stringify(request) : null;
+  const latest = useRef({ request, wrapper });
   useEffect(() => {
-    if (!body) return;
+    latest.current = { request, wrapper };
+  });
+  useEffect(() => {
+    const { request: asked, wrapper: paper } = latest.current;
+    if (!body || !asked) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(getStrapiURL("/api/gift/preview"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body,
+          body: JSON.stringify({
+            ...asked,
+            gift: { ...asked.gift, wrapper: paper },
+          }),
           signal: controller.signal,
         });
         if (!response.ok) return;
-        const data = await readStrapiJson<{ html?: string }>(response);
-        if (typeof data.html === "string") setHtml(data.html);
+        const data = await readStrapiJson<Partial<EmailPreview>>(response);
+        if (typeof data.html === "string") {
+          setPreview({ html: data.html, boxes: data.boxes ?? {} });
+        }
       } catch {
         // Aborted for a newer one, or offline: the last one stays.
       }
@@ -88,7 +145,7 @@ function useEmailPreview(request: PreviewRequest | null): string | null {
       controller.abort();
     };
   }, [body]);
-  return html;
+  return preview;
 }
 
 interface GiftPreviewProps {
@@ -100,6 +157,8 @@ interface GiftPreviewProps {
   /** The email's, for a gift sent by email; null for a call */
   request: PreviewRequest | null;
   values: PreviewValues;
+  /** The paper's id: switched in the email without asking again */
+  wrapper: string;
   /** The page the gift opens on, when it's the recipient's to choose */
   page: GiftView | null;
   /** On that page, once it's opened: the recipient's choice */
@@ -120,27 +179,37 @@ export default function GiftPreview({
   locale,
   request,
   values,
+  wrapper,
   page,
   pageChoice,
   call,
   money,
 }: GiftPreviewProps) {
   const [tab, setTab] = useState<"email" | "page">("email");
-  const html = useEmailPreview(request);
+  const email = useEmailPreview(request, wrapper);
+  const html = email?.html ?? null;
+  const boxes = email?.boxes;
   const shown = page ? tab : "email";
 
   // The frame is our own HTML, in which nothing runs: the page can reach
   // into it to fill in what's typed.
   const frame = useRef<HTMLIFrameElement>(null);
-  const latest = useRef(values);
+  const latest = useRef({ values, wrapper, boxes });
   const fill = useCallback(() => {
     const document = frame.current?.contentDocument;
-    if (document) fillIn(document, latest.current);
+    if (!document) return;
+    const current = latest.current;
+    fillIn(document, current.values);
+    if (current.boxes) wrapIn(document, current.boxes, current.wrapper);
   }, []);
   useEffect(() => {
-    latest.current = values;
+    latest.current = { values, wrapper, boxes };
     fill();
-  }, [values, fill]);
+  }, [values, wrapper, boxes, fill]);
+  // Every paper's pictures, once the email has come
+  useEffect(() => {
+    if (boxes) preloadPictures(boxes);
+  }, [boxes]);
 
   if (call) {
     return (

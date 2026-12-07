@@ -678,6 +678,28 @@ describe("a gift's page", () => {
   });
 });
 
+describe("the gift form's preview", () => {
+  beforeEach(() => {
+    resetMocks();
+    emailConfig.value = {
+      giftSubject: "<%= donorName %> tegi sulle kingituse",
+      giftHeading: "<%= recipientName %>, sulle on kingitus!",
+      giftOpenText: "Ava see.",
+      giftOpenButton: "Ava kingitus",
+    };
+  });
+
+  it("has every paper's box, to switch to without asking again", async () => {
+    const { html, boxes } = await service.preview({
+      gift: { wrapper: "frost", chooser: "recipient" },
+    });
+    expect(Object.keys(boxes)).toEqual(GIFT_WRAPPERS.map(({ id }) => id));
+    // The email's own box is marked, and is the paper's asked for
+    expect(html).toContain(`<div data-preview="box">${boxes.frost}</div>`);
+    expect(boxes.kraft).toContain(giftWrapper("kraft").paper);
+  });
+});
+
 describe("the gift form's options", () => {
   beforeEach(() => resetMocks());
 

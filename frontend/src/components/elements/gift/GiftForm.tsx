@@ -454,8 +454,8 @@ export default function GiftForm({
   const previewRequest: PreviewRequest | null =
     gift.delivery === "email"
       ? {
+          // Not the paper, which the preview switches itself
           gift: {
-            wrapper: gift.wrapper,
             locale: gift.locale,
             chooser,
           },
@@ -1050,6 +1050,7 @@ export default function GiftForm({
       locale={locale}
       request={previewRequest}
       values={previewValues}
+      wrapper={gift.wrapper}
       page={previewPage}
       pageChoice={
         previewPage && (
