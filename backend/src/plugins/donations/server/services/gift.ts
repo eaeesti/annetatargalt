@@ -144,6 +144,36 @@ function timeOf(instant: Date): string {
   }).format(instant);
 }
 
+/**
+ * When a gift reaches its recipient, as its donor's receipt says it, and the
+ * page they return to after paying: by email now or later, or by our call.
+ */
+function deliveryLine(
+  gift: Gift,
+  emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
+  estonian: Awaited<ReturnType<typeof findEmailConfig>>,
+  locale: Locale,
+): string {
+  // Sent with the receipt, or before it: its time had come by the payment.
+  const sentNow = gift.sendAt.getTime() <= Date.now();
+  return format(
+    textOf(
+      emailConfig,
+      estonian,
+      gift.delivery === "call"
+        ? "giftDeliveryCallText"
+        : sentNow
+          ? "giftDeliveryNowText"
+          : "giftDeliveryLaterText",
+    ) ?? "",
+    {
+      recipientName: gift.recipientName,
+      date: dayOf(gift.sendAt, locale),
+      time: timeOf(gift.sendAt),
+    },
+  );
+}
+
 /** What the site's recipient page and the preview are told about a gift. */
 export interface GiftView {
   recipientName: string;
@@ -584,20 +614,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         (global && giftSettings(global)?.chooseDays) ?? FALLBACK_CHOOSE_DAYS,
       ),
     };
-    // Sent with the receipt, or before it: its time had come by the payment.
-    const sentNow = gift.sendAt.getTime() <= Date.now();
-    const delivery = format(
-      textOf(
-        emailConfig,
-        estonian,
-        gift.delivery === "call"
-          ? "giftDeliveryCallText"
-          : sentNow
-            ? "giftDeliveryNowText"
-            : "giftDeliveryLaterText",
-      ) ?? "",
-      lineValues,
-    );
+    const delivery = deliveryLine(gift, emailConfig, estonian, locale);
     const choice =
       gift.chooser === "recipient"
         ? format(
@@ -755,6 +772,20 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         scheduleDays: SCHEDULE_DAYS,
         callTodayUntilHour: CALL_TODAY_UNTIL_HOUR,
       };
+    },
+
+    /**
+     * When a gift reaches its recipient, as its donor's receipt says it, for
+     * the page they return to after paying: in the donation's language.
+     * Empty on a site without the receipt's texts.
+     */
+    async delivery(gift: Gift, language: string): Promise<string> {
+      const locale = toLocale(language);
+      const emailConfig = await findEmailConfig(strapi, locale);
+      if (!emailConfig) return "";
+      const estonian =
+        locale === "et" ? null : await findEmailConfig(strapi, "et");
+      return deliveryLine(gift, emailConfig, estonian, locale);
     },
 
     /**

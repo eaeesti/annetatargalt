@@ -357,7 +357,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // history, referrers, or a shared link, so don't hand back more of the
     // donor's data than the page renders.
     // A gift's recipient may choose where it goes, which the page says
-    // instead of the split: only that of the gift.
+    // instead of the split, and when it reaches them: only that of the gift.
     const gift = await giftsRepository.findByDonationId(id);
     return ctx.send({
       donation: {
@@ -365,7 +365,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
         donor: donation.donor
           ? { firstName: donation.donor.firstName }
           : undefined,
-        gift: gift ? { chooser: gift.chooser } : null,
+        gift: gift
+          ? {
+              chooser: gift.chooser,
+              delivery: await strapi
+                .plugin("donations")
+                .service("gift")
+                .delivery(gift, donation.locale),
+            }
+          : null,
       },
     });
   },
