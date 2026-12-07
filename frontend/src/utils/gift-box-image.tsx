@@ -3,13 +3,14 @@ import Bow from "@/components/elements/gift/Bow";
 import type { GiftOptions, GiftWrapper } from "./gift";
 import { BOW_HEIGHT, BOW_WIDTH, RIBBON, RIBBON_ACROSS_TOP } from "./gift-bow";
 import { wrapperKey } from "./gift-box";
+import { patternShapes, shapeSvg } from "./gift-paper";
 import { getStrapiURL, readStrapiJson } from "./strapi";
 
 /*
  * The wrapped box on a gift's email, as one PNG: the paper, its pattern,
  * the ribbons and the bow, which every mail app shows alike, in a dark mode
- * too. The pattern's characters are drawn as shapes, not as text, which
- * each device would draw its own way. The address names the paper by its
+ * too, the pattern in shapes as the site's box has it (utils/gift-paper).
+ * The address names the paper by its
  * key, so the same address always makes the same picture, and browsers and
  * mail proxies may keep it for good: a new drawing has a new version, and
  * with it new addresses.
@@ -18,9 +19,6 @@ import { getStrapiURL, readStrapiJson } from "./strapi";
 /** The picture's size, in pixels: the backend's, as wide as the email's card */
 const BOX_WIDTH = 600;
 const BOX_HEIGHT = 240;
-/** A row of the pattern, and a cell of it, as the site's box has them */
-const ROW = 24;
-const CELL = 14;
 /** Where the ribbon across runs, from the top, under the bow */
 const BOW_TOP = 24;
 const ACROSS_TOP = BOW_TOP + RIBBON_ACROSS_TOP;
@@ -29,70 +27,14 @@ const ACROSS_TOP = BOW_TOP + RIBBON_ACROSS_TOP;
 const SCALE = 2;
 
 /**
- * A character of the pattern as a shape, centred on (x, y), about as big as
- * the character is at the box's size: one this doesn't know is a dot.
- */
-function shape(character: string, x: number, y: number, ink: string) {
-  const line = `fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"`;
-  switch (character) {
-    case "■":
-      return `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="${ink}"/>`;
-    case "◆":
-      return `<path d="M${x} ${y - 5.5}L${x + 5.5} ${y}L${x} ${y + 5.5}L${x - 5.5} ${y}Z" fill="${ink}"/>`;
-    case "▲":
-      return `<path d="M${x} ${y - 5.5}L${x + 5.5} ${y + 4}L${x - 5.5} ${y + 4}Z" fill="${ink}"/>`;
-    case "♡": {
-      const at = (dx: number, dy: number) => `${x + dx},${y + dy}`;
-      return `<path d="M${at(0, 4.5)}C${at(-6.5, 0)} ${at(-6, -5)} ${at(-3, -5)}C${at(-1.4, -5)} ${at(0, -4)} ${at(0, -2.6)}C${at(0, -4)} ${at(1.4, -5)} ${at(3, -5)}C${at(6, -5)} ${at(6.5, 0)} ${at(0, 4.5)}Z" ${line}/>`;
-    }
-    case "❅": {
-      // Three strokes across, each end with a small fork
-      const point = (length: number, angle: number) =>
-        `${x + length * Math.cos(angle)},${y + length * Math.sin(angle)}`;
-      const arms = [0, 60, 120, 180, 240, 300].map((degrees) => {
-        const angle = (degrees * Math.PI) / 180;
-        return `M${x},${y}L${point(7, angle)}M${point(6.2, angle + 0.3)}L${point(4.2, angle)}L${point(6.2, angle - 0.3)}`;
-      });
-      return `<path d="${arms.join("")}" ${line}/>`;
-    }
-    default:
-      return `<circle cx="${x}" cy="${y}" r="4.5" fill="${ink}"/>`;
-  }
-}
-
-/**
- * The paper, its pattern and the ribbons, as an SVG: the pattern a grid
- * centred on the box's middle, as the email and the site's box lay it out,
- * cell k of a row from k cells right of the middle having character k of
- * the row, the row repeated.
+ * The paper, its pattern and the ribbons, as an SVG: the pattern as the
+ * site's box draws it (utils/gift-paper).
  */
 function paperSvg(wrapper: GiftWrapper): string {
   const middle = BOX_WIDTH / 2;
-  const cells = Math.ceil(middle / CELL);
-  const shapes = wrapper.pattern.length
-    ? Array.from({ length: BOX_HEIGHT / ROW }, (_, r) => {
-        const characters = Array.from(
-          wrapper.pattern[r % wrapper.pattern.length] ?? "",
-        );
-        const n = characters.length;
-        if (n === 0) return "";
-        return Array.from({ length: cells * 2 }, (_, i) => {
-          const k = i - cells;
-          const character = characters[((k % n) + n) % n] ?? " ";
-          const x = middle + k * CELL + CELL / 2;
-          // None the ribbon down covers but for a sliver
-          if (character === " " || Math.abs(x - middle) < (RIBBON + CELL) / 2) {
-            return "";
-          }
-          return shape(
-            character,
-            x,
-            r * ROW + ROW / 2,
-            wrapper.inks[character] ?? wrapper.paper,
-          );
-        }).join("");
-      }).join("")
-    : "";
+  const shapes = patternShapes(wrapper, BOX_WIDTH, BOX_HEIGHT)
+    .map(shapeSvg)
+    .join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${BOX_WIDTH * SCALE}" height="${BOX_HEIGHT * SCALE}" viewBox="0 0 ${BOX_WIDTH} ${BOX_HEIGHT}"><rect width="${BOX_WIDTH}" height="${BOX_HEIGHT}" fill="${wrapper.paper}"/>${shapes}<rect x="${middle - RIBBON / 2}" width="${RIBBON}" height="${BOX_HEIGHT}" fill="${wrapper.ribbon}"/><rect y="${ACROSS_TOP}" width="${BOX_WIDTH}" height="${RIBBON}" fill="${wrapper.ribbon}"/></svg>`;
 }
 
