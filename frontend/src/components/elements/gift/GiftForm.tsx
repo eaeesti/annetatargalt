@@ -4,6 +4,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -62,6 +63,7 @@ import {
   type GiftDelivery,
   type GiftOptions,
   type GiftView,
+  type GiftWrapper,
 } from "@/utils/gift";
 import { LANGUAGES, localeOf, type Locale } from "@/utils/locale";
 import { formatAmount, withCurrency } from "@/utils/money";
@@ -179,6 +181,80 @@ function Choice<T extends string>({
               className="h-4 w-4 cursor-pointer border-slate-400 text-primary-600 checked:border-transparent focus:ring-primary-600"
             />
             {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** How wide a gift box is drawn in a paper's swatch, before it's shrunk. */
+const SWATCH_BOX_WIDTH = 320;
+
+interface PaperPickerProps {
+  legend: string | null;
+  papers: GiftWrapper[];
+  chosen: string;
+  choose: (paper: string) => void;
+  locale: Locale;
+}
+
+/**
+ * The papers, each as a swatch of the box as the email has it, in a grid as
+ * wide as the form: three to a row, or all six once it's wide enough. The
+ * box is drawn full size and shrunk to its swatch's width.
+ */
+function PaperPicker({
+  legend,
+  papers,
+  chosen,
+  choose,
+  locale,
+}: PaperPickerProps) {
+  const grid = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.25);
+  useLayoutEffect(() => {
+    const swatch = grid.current?.querySelector("label");
+    if (!swatch) return;
+    const update = () => setScale(swatch.clientWidth / SWATCH_BOX_WIDTH);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(swatch);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <fieldset className="@container">
+      <legend className="text-sm leading-6 font-medium text-slate-900">
+        {legend}
+      </legend>
+      <div ref={grid} className="mt-2 grid grid-cols-3 gap-2.5 @md:grid-cols-6">
+        {papers.map((paper) => (
+          <label
+            key={paper.id}
+            className={classes(
+              chosen === paper.id
+                ? "ring-3 ring-primary-600 ring-offset-2"
+                : "ring-1 ring-slate-300",
+              "relative block aspect-4/3 cursor-pointer overflow-hidden rounded-lg has-focus-visible:outline-2 has-focus-visible:outline-primary-600",
+            )}
+          >
+            <input
+              type="radio"
+              name="wrapper"
+              value={paper.id}
+              checked={chosen === paper.id}
+              onChange={() => choose(paper.id)}
+              className="sr-only"
+            />
+            <span className="sr-only">{wrapperName(locale, paper.id)}</span>
+            <span
+              className="absolute top-0 left-0 block origin-top-left"
+              style={{ width: SWATCH_BOX_WIDTH, transform: `scale(${scale})` }}
+              aria-hidden={true}
+            >
+              <GiftBox wrapper={paper} opened={false} />
+            </span>
           </label>
         ))}
       </div>
@@ -798,41 +874,13 @@ export default function GiftForm({
         </div>
       )}
       {gift.delivery === "email" && options && (
-        <fieldset>
-          <legend className="text-sm leading-6 font-medium text-slate-900">
-            {texts.wrapperText}
-          </legend>
-          <div className="mt-2 flex flex-wrap gap-2.5">
-            {options.wrappers.map((paper) => (
-              <label
-                key={paper.id}
-                className={classes(
-                  gift.wrapper === paper.id
-                    ? "ring-3 ring-primary-600 ring-offset-2"
-                    : "ring-1 ring-slate-300",
-                  "relative block h-[60px] w-20 cursor-pointer overflow-hidden rounded-lg has-focus-visible:outline-2 has-focus-visible:outline-primary-600",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="wrapper"
-                  value={paper.id}
-                  checked={gift.wrapper === paper.id}
-                  onChange={() => update({ wrapper: paper.id })}
-                  className="sr-only"
-                />
-                <span className="sr-only">{wrapperName(locale, paper.id)}</span>
-                {/* The box as the email has it, a quarter of its size */}
-                <span
-                  className="absolute top-0 left-0 block w-80 origin-top-left scale-25"
-                  aria-hidden={true}
-                >
-                  <GiftBox wrapper={paper} opened={false} />
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <PaperPicker
+          legend={texts.wrapperText}
+          papers={options.wrappers}
+          chosen={gift.wrapper}
+          choose={(wrapper) => update({ wrapper })}
+          locale={locale}
+        />
       )}
     </>
   );
