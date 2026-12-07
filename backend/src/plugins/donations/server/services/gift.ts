@@ -38,10 +38,11 @@ import {
   type GiftInput,
   type GiftSettings,
 } from "../../../../utils/gift";
-import { BOW_VERSION, giftBox, giftEmail } from "../../../../utils/gift-email";
+import { BOX_VERSION, giftBox, giftEmail } from "../../../../utils/gift-email";
 import {
   GIFT_WRAPPERS,
   giftWrapper,
+  wrapperKey,
   type GiftWrapper,
 } from "../../../../utils/gift-wrappers";
 import { toLocale, type Locale } from "../../../../utils/locale";
@@ -264,11 +265,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     }));
   }
 
-  /** Where the bow's pictures are, strip by strip (<address>/<strip>):
-   * the site draws them in the ribbon's colour, as its drawing numbered
-   * BOW_VERSION. */
-  function bowUrl(wrapper: GiftWrapper): string {
-    return `${process.env.FRONTEND_URL}/api/gift/bow/${BOW_VERSION}/${wrapper.ribbon.replace("#", "")}`;
+  /** Where the wrapped box's picture is: the site draws the paper as its
+   * drawing numbered BOX_VERSION. */
+  function boxUrl(wrapper: GiftWrapper): string {
+    return `${process.env.FRONTEND_URL}/api/gift/box/${BOX_VERSION}/${wrapperKey(wrapper)}`;
   }
 
   /** The link to a gift's page, in its language; see the site's /api/gift. */
@@ -361,7 +361,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const { html, text: plain } = giftEmail({
       locale,
       wrapper,
-      bowUrl: bowUrl(wrapper),
+      boxUrl: boxUrl(wrapper),
       logo: logoOf(global),
       footer: emailConfig.footerText?.trim() || null,
       heading,
@@ -757,16 +757,23 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
     /**
      * What the gift form offers and allows, which it doesn't keep itself,
-     * and the colours the site draws bows in: the papers' ribbons, and
-     * those of papers only gifts already made still have, for their emails.
+     * and what the site draws for emails: the papers gifts already made
+     * have, which may be ones no longer offered, and the colours of bows
+     * (the papers' ribbons, and theirs), which emails sent before the box
+     * was one picture show.
      */
     async options() {
+      const [kept, keptRibbons] = await Promise.all([
+        giftsRepository.findWrappers(),
+        giftsRepository.findRibbons(),
+      ]);
       const ribbons = new Set([
         ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
-        ...(await giftsRepository.findRibbons()),
+        ...keptRibbons,
       ]);
       return {
         wrappers: GIFT_WRAPPERS,
+        keptWrappers: kept,
         ribbons: [...ribbons],
         messageMaxLength: MESSAGE_MAX_LENGTH,
         scheduleDays: SCHEDULE_DAYS,
@@ -1060,7 +1067,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // The paper too, which the donor may switch between at once: its box
       // is marked, with which paper it is, and every paper's comes with it
       // when asked for, the first time; they're the same every time after
-      const box = giftBox(wrapper, bowUrl(wrapper));
+      const box = giftBox(wrapper, boxUrl(wrapper));
       html = html
         .split(box)
         .join(
@@ -1068,7 +1075,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         );
       if (input.boxes !== true) return { html };
       const boxes = Object.fromEntries(
-        GIFT_WRAPPERS.map((paper) => [paper.id, giftBox(paper, bowUrl(paper))]),
+        GIFT_WRAPPERS.map((paper) => [paper.id, giftBox(paper, boxUrl(paper))]),
       );
       return { html, boxes };
     },

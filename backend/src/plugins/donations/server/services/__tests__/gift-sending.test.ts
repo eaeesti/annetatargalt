@@ -20,6 +20,7 @@ const repo = vi.hoisted(() => ({
   findById: vi.fn(),
   findCallsToMake: vi.fn(),
   findRibbons: vi.fn(),
+  findWrappers: vi.fn(),
 }));
 // The organizations Strapi has: none, unless a test says
 const organizations = vi.hoisted(() => vi.fn());
@@ -47,6 +48,7 @@ function resetMocks() {
   for (const mock of Object.values(repo)) mock.mockReset();
   repo.findStaleEmails.mockResolvedValue([]);
   repo.findRibbons.mockResolvedValue([]);
+  repo.findWrappers.mockResolvedValue([]);
   organizations.mockReset();
   organizations.mockResolvedValue([]);
   send.mockReset();
@@ -83,7 +85,8 @@ vi.mock("../../../../../emails", async (original) => ({
 }));
 
 import serviceFactory from "../gift";
-import { BOW_VERSION } from "../../../../../utils/gift-email";
+import { BOX_VERSION } from "../../../../../utils/gift-email";
+import { wrapperKey } from "../../../../../utils/gift-wrappers";
 import {
   GIFT_WRAPPERS,
   giftWrapper,
@@ -205,10 +208,12 @@ describe("sending a gift's email", () => {
         html: expect.stringContaining(OLD_PAPER.paper),
       }),
     );
-    // Its bow in its ribbon's colour, as the bow is drawn now
+    // Its box drawn as that paper, as the box is drawn now
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        html: expect.stringContaining(`/api/gift/bow/${BOW_VERSION}/abcdef/0`),
+        html: expect.stringContaining(
+          `/api/gift/box/${BOX_VERSION}/${wrapperKey(OLD_PAPER)}"`,
+        ),
       }),
     );
   });
@@ -716,6 +721,12 @@ describe("the gift form's options", () => {
       ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
       OLD_PAPER.ribbon,
     ]);
+  });
+
+  it("have the site draw the papers gifts still have, for their emails", async () => {
+    repo.findWrappers.mockResolvedValueOnce([OLD_PAPER]);
+    const { keptWrappers } = await service.options();
+    expect(keptWrappers).toEqual([OLD_PAPER]);
   });
 });
 

@@ -5,9 +5,11 @@ import type { CSSProperties } from "react";
  * corners, borders and turns, all in one colour, a shade darker than the
  * ribbon. Two teardrop loops, open so the ribbon and the paper show
  * through, a knot, and two curving tails with notched ends. The page shows
- * it as it is (Bow.tsx); emails, which can't, get it as PNG strips of the
- * same drawing, each in three pieces (bowPieces), of the bow alone
- * (/api/gift/bow/<version>/<colour>/<strip>/<piece>; utils/gift-bow-image).
+ * it as it is (Bow.tsx), and emails in their picture of the whole box
+ * (utils/gift-box-image). Emails sent before that got it as PNG strips of
+ * the same drawing, each in three pieces (bowPieces), of the bow alone
+ * (/api/gift/bow/<version>/<colour>/<strip>/<piece>; utils/gift-bow-image),
+ * which are still drawn for them.
  *
  * Its measures are the backend's (utils/gift-email.ts), where the email
  * lays the box out around it: change one, change the other.

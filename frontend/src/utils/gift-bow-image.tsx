@@ -12,8 +12,9 @@ import {
 import { getStrapiURL, readStrapiJson } from "./strapi";
 
 /*
- * The bow's pictures on a gift's email, as PNGs: emails don't show SVG, nor
- * the bow's HTML (utils/gift-bow). The same address always makes the same
+ * The bow's pictures on gifts' emails sent before the box was one picture
+ * (utils/gift-box-image), as PNGs: emails don't show SVG, nor the bow's
+ * HTML (utils/gift-bow). The same address always makes the same
  * picture, so browsers and mail proxies may keep it for good: a new drawing
  * has a new version, and with it new addresses.
  */

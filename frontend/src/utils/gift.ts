@@ -26,6 +26,11 @@ export interface GiftWrapper {
 export interface GiftOptions {
   wrappers: GiftWrapper[];
   /**
+   * The papers gifts already made have, which may be ones no longer
+   * offered: their emails' pictures are drawn in them
+   */
+  keptWrappers: GiftWrapper[];
+  /**
    * The colours bows are drawn in ("#rrggbb"): the papers' ribbons, and
    * those of papers only gifts already made still have, for their emails
    */

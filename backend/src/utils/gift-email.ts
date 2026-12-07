@@ -15,153 +15,27 @@ const FONT =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 /**
- * The box's measures, in pixels: the ribbons' width, and a row of the
- * paper's pattern.
+ * The wrapped box's picture, in pixels: as wide as the card, and ten rows
+ * of the paper's pattern high. The site draws it (its /api/gift/box) to
+ * the same measures (BOX_WIDTH and BOX_HEIGHT in its utils/gift-box-image).
  */
-const RIBBON = 24;
-const ROW = 24;
-/** Rows of plain paper above the bow and below it. */
-const ROWS_ABOVE_BOW = 2;
-const ROWS_BELOW_BOW = 2;
+const BOX_WIDTH = 600;
+const BOX_HEIGHT = 240;
 /**
- * The bow, in strips a row high, each only as wide as the bow is in that
- * row, so that the pattern runs up to it on either side: the third goes
- * along the ribbon across. Each strip is in three pieces, beside the ribbon
- * down, on it and beside it again, which have the bow alone: the paper and
- * the ribbons under it are the email's own, so that a mail app that
- * recolours the box, as for a dark mode, recolours all of it alike. The
- * site draws them (its /api/gift/bow), and measures them the same
- * (BOW_STRIPS and bowPieces in its utils/gift-bow): change one, change the
- * other.
- */
-const BOW_STRIP_WIDTHS = [150, 158, 158, 166, 176, 138];
-const RIBBON_STRIP = 2;
-/**
- * Which drawing of the bow the pictures are, in their addresses: browsers
+ * Which drawing of the box the pictures are, in their addresses: browsers
  * and mail proxies keep a picture for good, so a new drawing needs new
- * addresses. Raised with the site's (BOW_VERSION in its utils/gift-bow)
- * whenever the drawing changes.
+ * addresses. Raised with the site's (BOX_VERSION in its
+ * utils/gift-box-image) whenever the drawing changes.
  */
-export const BOW_VERSION = 3;
-/**
- * The pattern's grid: each character in a cell this wide, so that where it
- * falls is known to the pixel, whatever the font. Enough cells to fill the
- * widest piece of paper.
- */
-const CELL = 14;
-const CELLS = 26;
-/** After a symbol that phones draw as an emoji, asks for the plain one. */
-const TEXT_STYLE = "\uFE0E";
-
-/** A blank of so many pixels, between the pattern's characters. */
-const blank = (width: number) =>
-  width > 0
-    ? `<span style="display: inline-block; width: ${width}px;"></span>`
-    : "";
+export const BOX_VERSION = 1;
 
 /**
- * One row of the pattern in a piece of paper, `inset` pixels from the box's
- * middle. The whole pattern is one grid, centred on the middle: cell k of a
- * row is from k cells right of the middle (left of it when k is negative),
- * and has character k of the row, the row repeated. A piece on the right
- * fills it outwards from its inner edge; one on the left does the same
- * right to left (dir="rtl"), so that its inner edge, not its outer, is
- * where the row is placed. So the pattern goes on behind the ribbons and
- * the bow, as if it were one sheet.
+ * The wrapped box, seen from above: the paper, the ribbons and the bow,
+ * all in one picture the site draws, which every mail app shows alike, in
+ * a dark mode too. Without pictures, the paper's colour shows where it is.
  */
-function patternRow(
-  wrapper: GiftWrapper,
-  row: string,
-  side: "left" | "right",
-  inset: number,
-): string {
-  const characters = Array.from(row);
-  const at = (k: number) =>
-    characters[
-      ((k % characters.length) + characters.length) % characters.length
-    ] ?? " ";
-  // The first whole cell from the inner edge, and the gap to it
-  const first =
-    side === "right" ? Math.ceil(inset / CELL) : Math.floor(-inset / CELL) - 1;
-  const gap =
-    side === "right" ? first * CELL - inset : -inset - (first + 1) * CELL;
-  let html = blank(gap);
-  let blanks = 0;
-  for (let i = 0; i < CELLS; i++) {
-    const character = at(side === "right" ? first + i : first - i);
-    if (character === " ") {
-      blanks++;
-      continue;
-    }
-    html += blank(blanks * CELL);
-    blanks = 0;
-    html += `<span style="display: inline-block; width: ${CELL}px; text-align: center; color: ${wrapper.inks[character] ?? wrapper.paper};">${sanitize(character)}${TEXT_STYLE}</span>`;
-  }
-  return html;
-}
-
-/**
- * A piece of the paper, `rows` rows high from row `first` of the box,
- * `inset` pixels from its middle: see patternRow. The rows are counted
- * through the ribbon across, which has one under it.
- */
-function paper(
-  wrapper: GiftWrapper,
-  side: "left" | "right",
-  first: number,
-  rows: number,
-  inset: number,
-): string {
-  const height = rows * ROW;
-  const lines = wrapper.pattern.length
-    ? Array.from({ length: rows }, (_, i) => {
-        const row = wrapper.pattern[(first + i) % wrapper.pattern.length] ?? "";
-        return `<div dir="${side === "left" ? "rtl" : "ltr"}" style="height: ${ROW}px; line-height: ${ROW}px; white-space: nowrap; overflow: hidden;">${patternRow(wrapper, row, side, inset)}</div>`;
-      }).join("")
-    : "";
-  return `<td bgcolor="${wrapper.paper}" style="background: ${wrapper.paper}; padding: 0; vertical-align: top;"><div style="height: ${height}px; overflow: hidden; font-family: Arial, Helvetica, sans-serif; font-size: 15px;">${lines}</div></td>`;
-}
-
-const cell = (color: string, width: number | null, height: number) =>
-  `<td${width ? ` width="${width}"` : ""} bgcolor="${color}" style="background: ${color};${width ? ` width: ${width}px;` : ""} height: ${height}px; font-size: 0; line-height: 0;">&nbsp;</td>`;
-
-const table = (rows: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout: fixed;">${rows}</table>`;
-
-/**
- * The wrapped box, seen from above: the paper, a ribbon down it and one
- * across, and the bow where they cross, in strips of pictures with the
- * pattern up to them (BOW_STRIP_WIDTHS). The pattern is one grid through
- * all of it (patternRow); the ribbon across is a strip of its own. Without
- * pictures, the paper and the ribbons show where the bow is.
- */
-export function giftBox(wrapper: GiftWrapper, bowUrl: string): string {
-  const { ribbon } = wrapper;
-  const edge = (first: number, rows: number) =>
-    table(
-      `<tr>${paper(wrapper, "left", first, rows, RIBBON / 2)}${cell(ribbon, RIBBON, rows * ROW)}${paper(wrapper, "right", first, rows, RIBBON / 2)}</tr>`,
-    );
-  const strips = BOW_STRIP_WIDTHS.map((width, i) => {
-    const row = ROWS_ABOVE_BOW + i;
-    const side = (s: "left" | "right") =>
-      i === RIBBON_STRIP
-        ? cell(ribbon, null, RIBBON)
-        : paper(wrapper, s, row, 1, width / 2);
-    // The pieces, over the paper beside the ribbon down, or the ribbon
-    // across, and the ribbon down
-    const under = i === RIBBON_STRIP ? ribbon : wrapper.paper;
-    const piece = (part: number, pieceWidth: number, colour: string) =>
-      `<td width="${pieceWidth}" bgcolor="${colour}" style="background: ${colour}; width: ${pieceWidth}px; padding: 0; line-height: 0;"><img src="${sanitize(`${bowUrl}/${i}/${part}`)}" width="${pieceWidth}" height="${ROW}" alt="" style="display: block; border: 0; width: ${pieceWidth}px; height: ${ROW}px;"></td>`;
-    const beside = (width - RIBBON) / 2;
-    return table(
-      `<tr>${side("left")}${piece(0, beside, under)}${piece(1, RIBBON, ribbon)}${piece(2, beside, under)}${side("right")}</tr>`,
-    );
-  });
-  return [
-    edge(0, ROWS_ABOVE_BOW),
-    ...strips,
-    edge(ROWS_ABOVE_BOW + BOW_STRIP_WIDTHS.length, ROWS_BELOW_BOW),
-  ].join("\n");
+export function giftBox(wrapper: GiftWrapper, boxUrl: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${wrapper.paper}" style="background: ${wrapper.paper}; border-radius: 12px 12px 0 0; padding: 0; line-height: 0;"><img src="${sanitize(boxUrl)}" width="${BOX_WIDTH}" height="${BOX_HEIGHT}" alt="" style="display: block; border: 0; width: 100%; max-width: ${BOX_WIDTH}px; height: auto; border-radius: 12px 12px 0 0;"></td></tr></table>`;
 }
 
 /** Plain text as HTML: escaped, its lines kept. */
@@ -172,9 +46,8 @@ function textHtml(text: string): string {
 export interface GiftEmailContent {
   locale: Locale;
   wrapper: GiftWrapper;
-  /** Where the bow's pictures are, in the wrapper's ribbon colour: each
-   * strip of it at <bowUrl>/<strip> */
-  bowUrl: string;
+  /** Where the wrapped box's picture is (see giftBox) */
+  boxUrl: string;
   logo: { url: string; alt: string } | null;
   footer: string | null;
   heading: string;
@@ -227,7 +100,7 @@ export function giftEmail(content: GiftEmailContent): {
     logo: content.logo,
     footer: content.footer,
     preferences: null,
-    cardTop: giftBox(content.wrapper, content.bowUrl),
+    cardTop: giftBox(content.wrapper, content.boxUrl),
     // The heading and the first paragraph, not the paper's pattern
     preview: [heading, ...paragraphs.slice(0, 1)].join(" "),
   });
