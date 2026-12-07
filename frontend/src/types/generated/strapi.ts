@@ -409,6 +409,16 @@ export interface StrapiGiftOpenSection {
   __component: "sections.gift-open-section";
 }
 
+export interface StrapiGiftShowcaseSection {
+  id: number;
+  __component: "sections.gift-showcase-section";
+  title: string | null;
+  description: string | null;
+  buttons: StrapiButton[];
+  emailHeading: string | null;
+  emailText: string | null;
+}
+
 export interface StrapiHeaderSection {
   id: number;
   __component: "sections.header-section";
@@ -633,6 +643,7 @@ export type StrapiSection =
   | StrapiIncomeCalculatorSection
   | StrapiEmailPreferencesSection
   | StrapiGiftOpenSection
+  | StrapiGiftShowcaseSection
   | StrapiSpecialHeaderSection
   | StrapiCauseOrganizationsSection
   | StrapiEntityTextSection
