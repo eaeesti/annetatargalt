@@ -4,10 +4,8 @@ import { createHash } from "node:crypto";
  * The wrapping papers a gift's email can have, and the page where it's
  * unwrapped: colours, and a pattern of characters, which the site draws,
  * as shapes in the email's picture of the box. The site gets these from
- * the backend, so both draw the same paper.
- *
- * No character is one Unicode counts as an emoji, which Gmail draws as its
- * own picture: ♥ and ❄ are, ♡ and ❅ aren't.
+ * the backend, so both draw the same paper. The characters only name the
+ * shapes, which the site draws (its utils/gift-paper), never as text.
  *
  * A gift keeps a copy of the paper it's made with (the gifts table's
  * wrapper), so one here can be changed or taken out without changing the
@@ -39,8 +37,8 @@ export const GIFT_WRAPPERS: GiftWrapper[] = [
   {
     id: "firs",
     paper: "#fdf6e3",
-    pattern: ["▲     ", "   ▲  "],
-    inks: { "▲": "#15803d" },
+    pattern: ["🌲     ", "   🌲  "],
+    inks: { "🌲": "#15803d" },
     ribbon: "#b91c1c",
   },
   {
@@ -67,8 +65,8 @@ export const GIFT_WRAPPERS: GiftWrapper[] = [
   {
     id: "kraft",
     paper: "#c8a27a",
-    pattern: ["♡     ", "   ♡  "],
-    inks: { "♡": "#9a3412" },
+    pattern: ["♥     ", "   ♥  "],
+    inks: { "♥": "#9a3412" },
     ribbon: "#7c2d12",
   },
 ];

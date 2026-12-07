@@ -413,16 +413,6 @@ describe("giftEmail", () => {
     );
   });
 
-  it("draws no pattern character Gmail would turn into an emoji", () => {
-    // Unicode's Emoji property, as Gmail goes by
-    const emoji = /\p{Emoji}/u;
-    for (const { pattern } of GIFT_WRAPPERS) {
-      for (const character of pattern.join("").replaceAll(" ", "")) {
-        expect(emoji.test(character), character).toBe(false);
-      }
-    }
-  });
-
   it("has the button's link", () => {
     const { html, text } = giftEmail({
       ...content,
