@@ -77,7 +77,8 @@ export type TakenGift = Pick<Gift, "id" | "sendingAt">;
 
 /**
  * The gift as this process took it, not let go and taken by another since
- * (releaseStale): how its email went is still this process's to say.
+ * (releaseStale), nor sent or failed by another meanwhile: how its email
+ * went is still this process's to say.
  */
 function stillTaken(gift: TakenGift) {
   return and(
@@ -85,6 +86,8 @@ function stillTaken(gift: TakenGift) {
     gift.sendingAt
       ? eq(gifts.sendingAt, gift.sendingAt)
       : isNull(gifts.sendingAt),
+    isNull(gifts.sentAt),
+    isNull(gifts.failedAt),
   );
 }
 

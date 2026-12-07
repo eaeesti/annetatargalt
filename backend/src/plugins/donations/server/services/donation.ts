@@ -19,6 +19,7 @@ import {
 import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
 import type { GiftInput } from "../../../../utils/gift";
+import { describeError } from "../../../../utils/describe-error";
 import { publishedCampaignDates } from "../../../../strapi-internals";
 import {
   donorsRepository,
@@ -424,7 +425,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
         return { redirectURL };
       } catch (error) {
-        console.error(error);
+        // Not the error itself: a failed query's repeats the donor's and
+        // the gift's personal data
+        console.error(
+          `A recurring donation wasn't made: ${describeError(error)}`,
+        );
         throw new Error("Failed to create recurring donation");
       }
     }
@@ -439,7 +444,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       });
       return { redirectURL };
     } catch (error) {
-      console.error(error);
+      // Not the error itself: a failed query's repeats the donor's and the
+      // gift's personal data
+      console.error(`A single donation wasn't made: ${describeError(error)}`);
       throw new Error("Failed to create single donation");
     }
   },

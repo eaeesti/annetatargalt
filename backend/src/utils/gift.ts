@@ -109,8 +109,10 @@ export function splitByPercent(
   });
   let left = totalCents - shares.reduce((sum, { amount }) => sum + amount, 0);
   const byRemainder = [...shares].sort((a, b) => b.remainder - a.remainder);
-  for (let i = 0; left > 0 && byRemainder.length > 0; i++, left--) {
-    byRemainder[i % byRemainder.length].amount++;
+  // Fewer cents are left than there are shares, unless the total is too big
+  // to count in cents exactly, when the loop would never end
+  for (let i = 0; left > 0 && i < byRemainder.length; i++, left--) {
+    byRemainder[i].amount++;
   }
   return shares
     .filter(({ amount }) => amount > 0)
@@ -199,7 +201,8 @@ export function giftSendAt(
 
 /** A field of a request body as a trimmed string, or "" when it isn't one. */
 function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
+  // Without NUL characters, which the database refuses
+  return typeof value === "string" ? value.replace(/\0/g, "").trim() : "";
 }
 
 /**

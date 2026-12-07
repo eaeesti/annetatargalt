@@ -432,7 +432,15 @@ export function sendFailure(
   error: unknown,
 ): "refused" | "deferred" | "notTaken" | "maybeTaken" {
   if (!isRecord(error)) return "maybeTaken";
-  if (error.command === "RCPT TO" && error.permanent === true) {
+  // nodemailer marks a permanent reply only from 10.2.0, and Strapi's
+  // provider brings an earlier one: a 5xx reply is one too
+  if (
+    error.command === "RCPT TO" &&
+    (error.permanent === true ||
+      (typeof error.responseCode === "number" &&
+        error.responseCode >= 500 &&
+        error.responseCode < 600))
+  ) {
     return "refused";
   }
   if (

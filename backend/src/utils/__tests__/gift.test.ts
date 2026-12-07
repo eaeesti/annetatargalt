@@ -65,6 +65,10 @@ describe("splitByPercent", () => {
     // to the largest remainder.
     expect(odd.map(({ amount }) => amount)).toEqual([233, 233, 233, 78]);
   });
+
+  it("ends for a total too big to count in cents exactly", () => {
+    expect(splitByPercent(1.029e49, SPLIT)).toHaveLength(4);
+  });
 });
 
 describe("giftSendAt", () => {
@@ -186,6 +190,17 @@ describe("parseGift", () => {
       recipientPhone: "51234567",
       wrapper: null,
       chooser: "donor",
+    });
+  });
+
+  it("drops NUL characters, which the database refuses", () => {
+    const parsed = parseGift(
+      { ...email, recipientName: "Ma\0ri", message: "Häid\0 jõule!" },
+      NOW,
+    );
+    expect(parsed.ok && parsed.value).toMatchObject({
+      recipientName: "Mari",
+      message: "Häid jõule!",
     });
   });
 

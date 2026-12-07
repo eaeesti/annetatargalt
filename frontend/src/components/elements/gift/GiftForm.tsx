@@ -347,6 +347,14 @@ export default function GiftForm({
   useEffect(() => {
     validSteps.current = stageValidity;
   });
+  // Reloaded on a step's entry, the form starts again at the first step, so
+  // the entry becomes the first's: the form's Back from the next one would
+  // otherwise land on it and go forward.
+  useEffect(() => {
+    if (stepOf(window.history.state) > 0) {
+      window.history.replaceState({ giftStep: 0 }, "");
+    }
+  }, []);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const state: unknown = event.state;

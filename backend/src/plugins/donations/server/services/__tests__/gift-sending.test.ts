@@ -175,6 +175,7 @@ describe("sending a gift's email", () => {
       giftSubject: "<%= donorName %> tegi sulle kingituse",
       giftHeading: "<%= recipientName %>, sulle on kingitus!",
       giftOpenText: "Ava see.",
+      giftText: "Annetus läheb nii.",
       giftOpenButton: "Ava kingitus",
       giftReminderSubject: "Kingitus ootab",
       giftReminderText: "Vali kuni <%= date %>.",
@@ -314,6 +315,17 @@ describe("sending a gift's email", () => {
     );
   });
 
+  it("puts it back when its texts aren't written, rather than send it blank", async () => {
+    emailConfig.value = { ...emailConfig.value, giftOpenButton: "" };
+    await sendOnly(GIFT);
+    expect(send).not.toHaveBeenCalled();
+    expect(repo.putBack).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7 }),
+      NOW,
+      "The gift email's texts aren't written",
+    );
+  });
+
   it("fails one without an address, telling the team", async () => {
     repo.markFailed.mockResolvedValueOnce(true);
     await sendOnly({ ...GIFT, recipientEmail: null });
@@ -387,6 +399,7 @@ describe("reminding a recipient", () => {
     emailConfig.value = {
       contactFormSubmissionRecipients: "team@example.org",
       giftReminderSubject: "Kingitus ootab",
+      giftHeading: "<%= recipientName %>, sulle on kingitus!",
       giftReminderText: "Vali kuni <%= date %>.",
       giftOpenButton: "Ava kingitus",
     };
@@ -537,6 +550,9 @@ describe("a gift made with a donation", () => {
     await expect(
       service.prepare({ type: "onetime", amount: 499, gift }, [], NOW),
     ).rejects.toThrow("smallest");
+    await expect(
+      service.prepare({ type: "onetime", amount: 3000.5, gift }, [], NOW),
+    ).rejects.toThrow("Invalid amount");
   });
 });
 
@@ -734,6 +750,20 @@ describe("a gift's payment", () => {
       }),
     );
   });
+
+  it("keeps its receipt when the gift can't be sent at once", async () => {
+    emailConfig.value = {
+      ...emailConfig.value,
+      giftConfirmationSubject: "Kingitus on teel",
+      giftConfirmationText: "Aitäh!",
+    };
+    donors.findById.mockResolvedValueOnce({ id: 5, email: "jaan@example.com" });
+    repo.findByDonationId.mockResolvedValueOnce(GIFT);
+    repo.claimDue.mockRejectedValueOnce(new Error("connection lost"));
+    // The receipt went: the usual one isn't to go as well
+    expect(await service.afterPaid(70)).toBe(true);
+    expect(sendEmail).toHaveBeenCalled();
+  });
 });
 
 describe("a gift's email in a language whose texts aren't written", () => {
@@ -742,6 +772,7 @@ describe("a gift's email in a language whose texts aren't written", () => {
     emailConfig.value = {
       giftSubject: "<%= donorName %> tegi sulle kingituse",
       giftHeading: "<%= recipientName %>, sulle on kingitus!",
+      giftOpenText: "Ava see.",
       giftOpenButton: "Ava kingitus",
     };
     englishConfig.value = {
