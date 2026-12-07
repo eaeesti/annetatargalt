@@ -52,7 +52,8 @@ test("on a phone the gift's preview opens over the form, and Escape closes it", 
   page,
 }) => {
   await page.goto("/kingi");
-  const show = page.getByRole("button", { name: "Show preview text" });
+  // A small button by the title, not a bar at the bottom
+  const show = page.getByRole("button", { name: "Preview title" });
   const dialog = page.getByRole("dialog", { name: "Preview title" });
   await clickToOpen(show, dialog);
   await expect(
