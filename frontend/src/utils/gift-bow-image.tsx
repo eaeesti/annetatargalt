@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import Bow from "@/components/elements/gift/Bow";
-import type { GiftOptions } from "./gift";
+import { fetchGiftOptions } from "./gift";
 import {
   BOW_HEIGHT,
   BOW_STRIP_HEIGHT,
@@ -9,7 +9,6 @@ import {
   RIBBON_ACROSS_TOP,
   type BowPiece,
 } from "./gift-bow";
-import { getStrapiURL, readStrapiJson } from "./strapi";
 
 /*
  * The bow's pictures on gifts' emails sent before the box was one picture
@@ -45,18 +44,12 @@ const png = (picture: ArrayBuffer) =>
  * other is drawn. Null when the backend can't say, when any is.
  */
 async function ribbons(): Promise<Set<string> | null> {
-  try {
-    const response = await fetch(getStrapiURL("/api/gift/options"), {
-      next: { revalidate: 3600 },
-    });
-    if (!response.ok) return null;
-    const { ribbons } = await readStrapiJson<GiftOptions>(response);
-    return new Set(
-      ribbons.map((ribbon) => ribbon.replace("#", "").toLowerCase()),
-    );
-  } catch {
-    return null;
-  }
+  const options = await fetchGiftOptions();
+  return options
+    ? new Set(
+        options.ribbons.map((ribbon) => ribbon.replace("#", "").toLowerCase()),
+      )
+    : null;
 }
 
 /**

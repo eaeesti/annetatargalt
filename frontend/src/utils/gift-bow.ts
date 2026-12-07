@@ -11,15 +11,14 @@ import type { CSSProperties } from "react";
  * (/api/gift/bow/<version>/<colour>/<strip>/<piece>; utils/gift-bow-image),
  * which are still drawn for them.
  *
- * Its measures are the backend's (utils/gift-email.ts), where the email
- * lays the box out around it: change one, change the other.
+ * Its measures are the box's (the site's GiftBox, and the email's picture
+ * in utils/gift-box-image), which lay the box out around it.
  */
 
 /**
- * Which drawing of the bow this is, in its pictures' addresses: browsers
- * and mail proxies keep a picture for good, so a new drawing needs new
- * addresses. Raise it, and the backend's (BOW_VERSION in its
- * utils/gift-email), whenever the drawing changes.
+ * Which drawing of the bow the strips of emails sent before the box was
+ * one picture show, in their addresses: browsers and mail proxies keep a
+ * picture for good, so another drawing would need new addresses.
  */
 export const BOW_VERSION = 3;
 

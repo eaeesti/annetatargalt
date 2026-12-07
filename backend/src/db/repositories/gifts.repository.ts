@@ -127,9 +127,8 @@ export class GiftsRepository {
   }
 
   /**
-   * The ribbons' colours ("#rrggbb") of the papers gifts have, each once:
-   * one taken out of utils/gift-wrappers since may have a colour no paper
-   * there has.
+   * The papers gifts have, each once: one taken out of utils/gift-wrappers
+   * or changed there since is still drawn in their emails.
    */
   async findWrappers(): Promise<GiftWrapper[]> {
     const rows = await this.database
@@ -137,16 +136,6 @@ export class GiftsRepository {
       .from(gifts)
       .where(isNotNull(gifts.wrapper));
     return rows.flatMap(({ wrapper }) => (wrapper ? [wrapper] : []));
-  }
-
-  async findRibbons(): Promise<string[]> {
-    const rows = await this.database
-      .selectDistinct({
-        ribbon: sql<string | null>`${gifts.wrapper} ->> 'ribbon'`,
-      })
-      .from(gifts)
-      .where(isNotNull(gifts.wrapper));
-    return rows.flatMap(({ ribbon }) => (ribbon ? [ribbon] : []));
   }
 
   /**

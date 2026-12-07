@@ -19,7 +19,6 @@ const repo = vi.hoisted(() => ({
   findByDonationId: vi.fn(),
   findById: vi.fn(),
   findCallsToMake: vi.fn(),
-  findRibbons: vi.fn(),
   findWrappers: vi.fn(),
 }));
 // The organizations Strapi has: none, unless a test says
@@ -47,7 +46,6 @@ function resetMocks() {
   vi.setSystemTime(NOW);
   for (const mock of Object.values(repo)) mock.mockReset();
   repo.findStaleEmails.mockResolvedValue([]);
-  repo.findRibbons.mockResolvedValue([]);
   repo.findWrappers.mockResolvedValue([]);
   organizations.mockReset();
   organizations.mockResolvedValue([]);
@@ -712,10 +710,7 @@ describe("the gift form's options", () => {
   beforeEach(() => resetMocks());
 
   it("have the site draw bows in the colours of papers gifts still have", async () => {
-    repo.findRibbons.mockResolvedValueOnce([
-      giftWrapper("frost").ribbon,
-      OLD_PAPER.ribbon,
-    ]);
+    repo.findWrappers.mockResolvedValueOnce([giftWrapper("frost"), OLD_PAPER]);
     const { ribbons } = await service.options();
     expect(ribbons).toEqual([
       ...GIFT_WRAPPERS.map(({ ribbon }) => ribbon),
@@ -723,10 +718,42 @@ describe("the gift form's options", () => {
     ]);
   });
 
-  it("have the site draw the papers gifts still have, for their emails", async () => {
-    repo.findWrappers.mockResolvedValueOnce([OLD_PAPER]);
-    const { keptWrappers } = await service.options();
-    expect(keptWrappers).toEqual([OLD_PAPER]);
+  it("have the site draw the papers offered and those gifts still have, by key", async () => {
+    repo.findWrappers.mockResolvedValueOnce([giftWrapper("frost"), OLD_PAPER]);
+    const { boxes } = await service.options();
+    // The papers offered first, in their order, each once
+    expect(boxes).toEqual([
+      ...GIFT_WRAPPERS.map((wrapper) => ({
+        key: wrapperKey(wrapper),
+        wrapper,
+      })),
+      { key: wrapperKey(OLD_PAPER), wrapper: OLD_PAPER },
+    ]);
+  });
+});
+
+describe("the thank-you page's line on when a gift goes", () => {
+  beforeEach(() => {
+    resetMocks();
+    emailConfig.value = {
+      giftDeliveryNowText: "<%= recipientName %> gets it now.",
+      giftDeliveryLaterText:
+        "<%= recipientName %> gets it on <%= date %> at <%= time %> and has <%= chooseDays %> days.",
+    };
+  });
+
+  it("says it as the receipt did, after its time has come too", async () => {
+    const later = { ...GIFT, sendAt: new Date("2026-12-12T10:00:00.000Z") };
+    vi.setSystemTime(new Date("2026-12-13T10:00:00.000Z"));
+    expect(await service.delivery(later, "et")).toBe(
+      `${GIFT.recipientName} gets it on 12.12.2026 at 12:00 and has 7 days.`,
+    );
+  });
+
+  it("says now for one made to go now", async () => {
+    expect(await service.delivery(GIFT, "et")).toBe(
+      `${GIFT.recipientName} gets it now.`,
+    );
   });
 });
 

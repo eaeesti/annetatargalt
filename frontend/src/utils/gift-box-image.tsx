@@ -1,10 +1,9 @@
 import { ImageResponse } from "next/og";
 import Bow from "@/components/elements/gift/Bow";
-import type { GiftOptions, GiftWrapper } from "./gift";
+import { fetchGiftOptions, type GiftWrapper } from "./gift";
 import { BOW_HEIGHT, BOW_WIDTH, RIBBON, RIBBON_ACROSS_TOP } from "./gift-bow";
-import { wrapperKey } from "./gift-box";
+import { BOX_HEIGHT, BOX_WIDTH } from "./gift-box";
 import { patternShapes, shapeSvg } from "./gift-paper";
-import { getStrapiURL, readStrapiJson } from "./strapi";
 
 /*
  * The wrapped box on a gift's email, as one PNG: the paper, its pattern,
@@ -16,9 +15,6 @@ import { getStrapiURL, readStrapiJson } from "./strapi";
  * with it new addresses.
  */
 
-/** The picture's size, in pixels: the backend's, as wide as the email's card */
-const BOX_WIDTH = 600;
-const BOX_HEIGHT = 240;
 /** Where the ribbon across runs, from the top, under the bow */
 const BOW_TOP = 24;
 const ACROSS_TOP = BOW_TOP + RIBBON_ACROSS_TOP;
@@ -39,28 +35,21 @@ function paperSvg(wrapper: GiftWrapper): string {
 }
 
 /**
- * The papers there are pictures of, by key: those offered, and those gifts
- * already made have. Asked for again, past the hour it's kept, when `fresh`.
+ * The papers there are pictures of, by key (see the backend's options):
+ * kept an hour, or asked for again, but not more than once a minute, so
+ * that no address can make every request reach the backend.
  */
 async function knownPapers(fresh: boolean): Promise<Map<string, GiftWrapper>> {
-  try {
-    const response = await fetch(
-      getStrapiURL("/api/gift/options"),
-      fresh ? { cache: "no-store" } : { next: { revalidate: 3600 } },
-    );
-    if (!response.ok) return new Map();
-    const { wrappers, keptWrappers } =
-      await readStrapiJson<GiftOptions>(response);
-    return new Map(
-      [...wrappers, ...(keptWrappers ?? [])].map((wrapper) => [
-        wrapperKey(wrapper),
-        wrapper,
-      ]),
-    );
-  } catch {
-    return new Map();
-  }
+  const now = Date.now();
+  const ask = fresh && now - askedFresh > FRESH_EVERY_MS;
+  if (ask) askedFresh = now;
+  const options = await fetchGiftOptions(ask);
+  return new Map(options?.boxes.map(({ key, wrapper }) => [key, wrapper]));
 }
+
+/** When the papers were last asked for past the hour they're kept. */
+let askedFresh = 0;
+const FRESH_EVERY_MS = 60_000;
 
 /**
  * The pictures drawn already, by key: each is the same for good, and only

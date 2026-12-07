@@ -593,12 +593,13 @@ export interface SectionsGiftOpenSection extends Struct.ComponentSchema {
 export interface SectionsGiftShowcaseSection extends Struct.ComponentSchema {
   collectionName: 'components_sections_gift_showcase_sections';
   info: {
-    description: "The gift form shown off: a title, a text and buttons, beside a phone with the email a gift's recipient gets, with this heading and text instead of its own, which name people";
+    description: "The gift form shown off: a title, a text and buttons, beside a phone with a gift's email, with this heading, text and button instead of its own, which name people";
     displayName: 'GiftShowcaseSection';
   };
   attributes: {
     buttons: Schema.Attribute.Component<'elements.button', true>;
     description: Schema.Attribute.RichText;
+    emailButtonText: Schema.Attribute.String;
     emailHeading: Schema.Attribute.String;
     emailText: Schema.Attribute.Text;
     title: Schema.Attribute.String;

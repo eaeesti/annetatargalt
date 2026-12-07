@@ -8,6 +8,7 @@ import type { Locale } from "./locale";
 import Proportions from "./proportions";
 import type { CauseData, ProportionKey } from "./proportions";
 import { scaleShares } from "./split";
+import { getStrapiURL, readStrapiJson } from "./strapi";
 
 export type GiftDelivery = "email" | "call";
 export type GiftChooser = "donor" | "recipient";
@@ -26,10 +27,11 @@ export interface GiftWrapper {
 export interface GiftOptions {
   wrappers: GiftWrapper[];
   /**
-   * The papers gifts already made have, which may be ones no longer
-   * offered: their emails' pictures are drawn in them
+   * The papers the box's picture is drawn in, by their keys in its
+   * address: those offered first, in their order, then those only gifts
+   * already made have, which their emails show
    */
-  keptWrappers: GiftWrapper[];
+  boxes: { key: string; wrapper: GiftWrapper }[];
   /**
    * The colours bows are drawn in ("#rrggbb"): the papers' ribbons, and
    * those of papers only gifts already made still have, for their emails
@@ -40,6 +42,25 @@ export interface GiftOptions {
   scheduleDays: number;
   /** The hour in Estonia from which a call can't be for today any more */
   callTodayUntilHour: number;
+}
+
+/**
+ * What the backend's gift form offers, for the site's server: kept an
+ * hour, unless asked for `fresh`. Null when the backend can't say.
+ */
+export async function fetchGiftOptions(
+  fresh = false,
+): Promise<GiftOptions | null> {
+  try {
+    const response = await fetch(
+      getStrapiURL("/api/gift/options"),
+      fresh ? { cache: "no-store" } : { next: { revalidate: 3600 } },
+    );
+    if (!response.ok) return null;
+    return await readStrapiJson<GiftOptions>(response);
+  } catch {
+    return null;
+  }
 }
 
 /** How far ahead a gift can arrive, and until when today a call can. */

@@ -123,6 +123,7 @@ test.describe("a gift", () => {
     await expect(
       showcase.getByText("A donation was made in your name."),
     ).toBeVisible();
+    await expect(showcase.getByText("Open it")).toBeVisible();
     const box = showcase.locator('img[src*="/api/gift/box/"]');
     await expect
       .poll(() =>
