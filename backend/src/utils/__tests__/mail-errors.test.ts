@@ -19,6 +19,15 @@ describe("sendFailure", () => {
     ).toBe("refused");
   });
 
+  it("is the address refused for a 5xx reply, though nodemailer doesn't say permanent", () => {
+    // As Strapi's provider's nodemailer, before 10.2.0, has it
+    expect(
+      sendFailure(
+        failure({ code: "EENVELOPE", command: "RCPT TO", responseCode: 550 }),
+      ),
+    ).toBe("refused");
+  });
+
   it("is the address deferred, when the server refused it for now", () => {
     for (const responseCode of [450, 452]) {
       expect(

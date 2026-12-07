@@ -2,6 +2,7 @@ import Banner from "./Banner";
 import Footer from "./Footer";
 import Navbar from "./Navbar";
 import Section from "./Section";
+import SkipLink from "./SkipLink";
 import type {
   StrapiGlobal,
   StrapiPage,
@@ -22,28 +23,24 @@ interface PageProps {
 }
 
 export default function Page({ page, global, entity, languages }: PageProps) {
-  // The menu's Donate button would only lead back to the form on this page.
+  // The menu's Donate button would only lead back to the form on this page:
+  // not on the gift form's, as it leads to the ordinary one.
   const hasDonationForm =
     page?.sections?.some(
-      (section) => section.__component === "sections.donation-section",
+      (section) =>
+        section.__component === "sections.donation-section" && !section.gift,
     ) ?? false;
 
   return (
     <>
-      {/* For keyboard users: the first Tab, past the banner and the menu. */}
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-white focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-primary-800 focus:shadow-lg"
-      >
-        {uiText(localeOf(global)).skipToContent}
-      </a>
+      <SkipLink text={uiText(localeOf(global)).skipToContent} />
       <Banner
         topBannerText={global.topBannerText}
         closeText={global.closeText}
       />
       <Navbar global={global} languages={languages} hideCta={hasDonationForm} />
       {/* A column, as the page's body is, so the sections sit as before. */}
-      <main id="main" className="flex flex-col">
+      <main id="main" tabIndex={-1} className="flex flex-col outline-none">
         {page?.sections?.map((section) => (
           <Section
             // Ids count per kind of section, so two kinds can share one.

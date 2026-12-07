@@ -385,7 +385,9 @@ export class DonationTransfersRepository {
 
     // A gift whose recipient chose where it goes counts from when it was
     // settled, not from its day: its own day's round was made without it.
-    const counted = sql`coalesce((SELECT g.chosen_at FROM gifts g
+    // It's listed by that day too, so that it isn't taken for one of an
+    // earlier month's and left out, with no later window to come back in.
+    const counted = sql<string>`coalesce((SELECT g.chosen_at FROM gifts g
       WHERE g.donation_id = ${donations.id} AND g.chooser = 'recipient'),
       ${donations.datetime})`;
     const rows = await this.database.query.donations.findMany({
@@ -397,6 +399,7 @@ export class DonationTransfersRepository {
         sql`${counted} >= ${from.toISOString()}::timestamp`,
         sql`${counted} < ${until.toISOString()}::timestamp`,
       ),
+      extras: { counted: counted.as("counted") },
       orderBy: [asc(donations.datetime)],
       with: {
         donor: { columns: { id: true, firstName: true, lastName: true } },
@@ -406,21 +409,27 @@ export class DonationTransfersRepository {
       },
     });
 
-    return rows.map((d) => ({
-      id: d.id,
-      datetime: d.datetime,
-      amountCents: d.amount,
-      transactionId: d.transactionId,
-      reconciled: d.transactionId !== null,
-      donorName: d.donor
-        ? [d.donor.firstName, d.donor.lastName].filter(Boolean).join(" ") ||
-          `#${d.donor.id}`
-        : null,
-      orgSplit: d.organizationDonations.map((o) => ({
-        internalId: o.organizationInternalId,
-        amountCents: o.amount,
-      })),
-    }));
+    // Read as Drizzle reads the payment's time: the extra comes as the
+    // database's text, a time without its zone, which is UTC
+    const countedAt = (d: (typeof rows)[number]) =>
+      new Date(`${d.counted}+0000`);
+    return [...rows]
+      .sort((a, b) => countedAt(a).getTime() - countedAt(b).getTime())
+      .map((d) => ({
+        id: d.id,
+        datetime: countedAt(d),
+        amountCents: d.amount,
+        transactionId: d.transactionId,
+        reconciled: d.transactionId !== null,
+        donorName: d.donor
+          ? [d.donor.firstName, d.donor.lastName].filter(Boolean).join(" ") ||
+            `#${d.donor.id}`
+          : null,
+        orgSplit: d.organizationDonations.map((o) => ({
+          internalId: o.organizationInternalId,
+          amountCents: o.amount,
+        })),
+      }));
   }
 
   /** Every round with its owed total (Σ org donations of its finalized donations), oldest first. */

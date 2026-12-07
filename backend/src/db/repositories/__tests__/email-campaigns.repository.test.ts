@@ -20,6 +20,7 @@ import {
   cleanDatabase,
   createTestDonor,
   createTestDonation,
+  createTestGift,
   createTestOrganizationDonation,
   createTestRecurringDonation,
 } from "../../__tests__/test-db-helper";
@@ -203,6 +204,39 @@ describe("EmailCampaignsRepository", () => {
       );
 
       expect(recipients.map((r) => r.email)).toEqual(["a@example.org"]);
+    });
+
+    it("leaves out a gift whose recipient may still change where it goes", async () => {
+      const waiting = await createTestDonor({
+        email: "a@example.org",
+        idCode: null,
+      });
+      await gift(waiting.id, "2026-12-20T12:00:00Z", { amf: 3000 });
+      const [donation] = await donationsRepository.findByDonorId(waiting.id);
+      if (!donation) throw new Error("No donation");
+      await createTestGift({ donationId: donation.id });
+      const settled = await createTestDonor({
+        email: "b@example.org",
+        idCode: null,
+      });
+      await gift(settled.id, "2026-12-20T12:00:00Z", { amf: 3000 });
+      const [chosen] = await donationsRepository.findByDonorId(settled.id);
+      if (!chosen) throw new Error("No donation");
+      await createTestGift({
+        donationId: chosen.id,
+        chosenAt: new Date("2026-12-24T12:00:00Z"),
+        chosenBy: "recipient",
+      });
+
+      const recipients = await emailCampaignsRepository.findRecipients(
+        "yearly",
+        { period: year },
+      );
+
+      expect(recipients.map((r) => r.email)).toEqual(["b@example.org"]);
+      expect(recipients[0]?.gifts?.byOrganization).toEqual([
+        { internalId: "amf", cents: 3000 },
+      ]);
     });
 
     it("adds up what an address gave in it, from all its rows", async () => {

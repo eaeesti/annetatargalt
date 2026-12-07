@@ -243,6 +243,29 @@ describe("GiftsRepository", () => {
     });
   });
 
+  describe("a stale put-back", () => {
+    it("of an email its own process sent meanwhile changes nothing", async () => {
+      const gift = await createTestGift({ sendAt: at(-HOUR) });
+      const taken = await giftsRepository.claimDue(at(-20 * MINUTE));
+      if (!taken) throw new Error("Not taken");
+      // Another process finds it stale as the one that took it sends it
+      const [stale] = await giftsRepository.findStaleEmails(NOW);
+      expect(stale?.id).toBe(gift.id);
+      if (!stale) return;
+      await giftsRepository.markSent(taken, NOW, null);
+      expect(await giftsRepository.putBack(stale, NOW, "Stopped")).toBe(false);
+      expect(await giftsRepository.markFailed(stale, NOW, "Stopped")).toBe(
+        false,
+      );
+      expect(await reload(gift.id)).toMatchObject({
+        sentAt: NOW,
+        failedAt: null,
+        retryAt: null,
+        attempts: 0,
+      });
+    });
+  });
+
   describe("what a stopped process left taken", () => {
     it("is an email taken long ago and never finished, put back as a try", async () => {
       const stale = await createTestGift({
@@ -725,5 +748,12 @@ describe("gifts in transfers", () => {
       settled.id,
       donorChose.id,
     ]);
+    // Listed by the day it was settled, not its payment's: it isn't taken
+    // for one of November's and left out
+    const [first] = await donationTransfersRepository.previewDateRange({
+      dateFrom: "2026-12-01",
+      dateTo: "2026-12-31",
+    });
+    expect(first?.datetime).toEqual(new Date("2026-12-03T10:00:00Z"));
   });
 });

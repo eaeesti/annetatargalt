@@ -7,6 +7,7 @@ import {
   type EmailCampaign,
   type NewEmailCampaign,
 } from "../schema";
+import { awaitingGiftChoice } from "./gifts.repository";
 import { recurringActivityCutoff } from "./recurring-activity";
 import {
   type AudienceFilters,
@@ -164,6 +165,7 @@ export class EmailCampaignsRepository {
           ? sql`AND EXISTS (SELECT 1 FROM donations dn
               JOIN donors dd ON dd.id = dn.donor_id
               WHERE ${addressOf(sql.raw("dd.email"))} = r.address AND dn.finalized
+                AND NOT ${awaitingGiftChoice(sql.raw("dn.id"))}
                 AND dn.datetime >= ${period.start.toISOString()} AND dn.datetime < ${period.end.toISOString()})`
           : sql``
       }
@@ -226,6 +228,9 @@ export class EmailCampaignsRepository {
       JOIN donations dn ON dn.donor_id = d.id
       LEFT JOIN organization_donations od ON od.donation_id = dn.id
       WHERE dn.finalized
+        -- A gift whose recipient may still choose has a split that may yet
+        -- change: it counts once they have, as in the transfer rounds
+        AND NOT ${awaitingGiftChoice(sql.raw("dn.id"))}
         AND dn.datetime >= ${start.toISOString()} AND dn.datetime < ${end.toISOString()}
         AND r.id IN (${sql.join(
           recipients.map((r) => sql`${r.donorId}`),

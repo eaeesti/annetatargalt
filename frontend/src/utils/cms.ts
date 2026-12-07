@@ -353,8 +353,17 @@ const DONATION_SECTION: StrapiDonationSection["__component"] =
 const GIFT_OPEN_SECTION: StrapiGiftOpenSection["__component"] =
   "sections.gift-open-section";
 
-/** The slug of the page with the gift form in a language, if any. */
-async function findGiftFormSlug(locale: Locale): Promise<string | null> {
+/** A page as it is on the site, or as last saved in the CMS. */
+type GiftFormStatus = "published" | "draft";
+
+/**
+ * The slug of the page with the gift form in a language, if any: on the
+ * site, or as last saved (see findGiftFormSection).
+ */
+async function findGiftFormSlug(
+  locale: Locale,
+  status: GiftFormStatus,
+): Promise<string | null> {
   const pages = await fetchAllAPI<{
     slug: string | null;
     sections?: { __component: string; gift?: unknown }[] | null;
@@ -362,6 +371,7 @@ async function findGiftFormSlug(locale: Locale): Promise<string | null> {
     "/pages",
     {
       locale,
+      status,
       fields: ["slug"],
       populate: {
         sections: {
@@ -386,17 +396,20 @@ async function findGiftFormSlug(locale: Locale): Promise<string | null> {
 /**
  * The gift form's section in a language, with all its texts: the gift's
  * own page shows them, and the form's preview in the recipient's language.
- * Null when the language has no gift form, or the CMS can't be read.
+ * Null when the language has no gift form, or the CMS can't be read. As
+ * last saved ("draft") is for a form taken off the site, after Christmas
+ * say, while the gifts it sent still link to their page.
  */
 export async function findGiftFormSection(
   locale: Locale,
+  status: GiftFormStatus = "published",
 ): Promise<StrapiDonationSection | null> {
   try {
-    const slug = await findGiftFormSlug(locale);
+    const slug = await findGiftFormSlug(locale, status);
     if (!slug) return null;
     const response = await fetchAPI<{ data: StrapiPage[] }>(
       "/pages",
-      { filters: { slug }, locale, populate: "*" },
+      { filters: { slug }, locale, status, populate: "*" },
       headersWithAuthToken(),
     );
     const section = response.data?.[0]?.sections?.find(

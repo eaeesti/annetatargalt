@@ -202,6 +202,10 @@ describe("taking an organization off the site", () => {
     await expect(
       act("update", "doc-fund", { data: { active: false } }),
     ).rejects.toThrow("default split");
+    // Cleared, as the admin's Clear button leaves it
+    await expect(
+      act("update", "doc-fund", { data: { active: null } }),
+    ).rejects.toThrow("default split");
     expect(next).not.toHaveBeenCalled();
   });
 

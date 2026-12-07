@@ -230,7 +230,7 @@ export function bowShapes(ribbon: string, scale = 1): BowShape[] {
       last.x + nx,
       last.y + ny,
       ...tip.right,
-      ...sides.toReversed().flatMap(({ right }) => right),
+      ...[...sides].reverse().flatMap(({ right }) => right),
     ];
     // In a box a little bigger than the bow's, so a tail's end isn't cut
     // off at its edge

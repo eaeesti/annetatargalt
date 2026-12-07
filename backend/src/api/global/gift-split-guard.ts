@@ -101,7 +101,8 @@ export function takesOffSplit(
     case "update":
       return (
         isRecord(data) &&
-        (data.active === false ||
+        // Cleared is off too, as the donation form reads it
+        (("active" in data && data.active !== true) ||
           (typeof data.internalId === "string" &&
             data.internalId !== internalId))
       );
@@ -111,7 +112,7 @@ export function takesOffSplit(
       return rows.some(
         (row) =>
           !row.publishedAt &&
-          (row.active === false || row.internalId !== internalId),
+          (row.active !== true || row.internalId !== internalId),
       );
     default:
       return false;

@@ -202,10 +202,11 @@ export function GiftChoice({
         causes: proportions.chosenKeys().length,
       });
       onChosen?.(result.gift);
-    } catch (error) {
+    } catch {
       setFailed(true);
-      // Its time ran out, or it was chosen in another tab: as it is now
-      if (error instanceof Error && error.message === "400") onStale?.();
+      // As it is now: its time ran out, it was chosen in another tab, or
+      // the choice went through and only the answer to it failed
+      onStale?.();
     } finally {
       setSending(false);
     }

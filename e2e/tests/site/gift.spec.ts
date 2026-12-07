@@ -474,6 +474,19 @@ test.describe("a gift, every other way", () => {
     await expect(form(page).otherAmount).toBeVisible();
   });
 
+  test("keeps what's typed on Back after Skip to content", async ({ page }) => {
+    await page.goto("/kingi");
+    const skip = page.getByRole("link", { name: "Liigu sisu juurde" });
+    await skip.focus();
+    await skip.press("Enter");
+    const g = giftForm(page);
+    await giftByEmail(page, uniqueEmail("friend"));
+    await g.next.click();
+    await expect(form(page).otherAmount).toBeVisible();
+    await page.goBack();
+    await expect(g.recipientName).toHaveValue("Mari");
+  });
+
   test("paid by card, the donor asking for the newsletter", async ({
     page,
   }) => {

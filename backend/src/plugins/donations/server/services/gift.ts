@@ -48,12 +48,9 @@ import { toLocale, type Locale } from "../../../../utils/locale";
 import { formatAmount, withCurrency } from "../../../../utils/money";
 import { isRecord } from "../../../../utils/narrow";
 import { idFromSignedToken, signedIdToken } from "../../../../utils/signed-id";
-import {
-  format,
-  sanitize,
-  textIntoParagraphs,
-  withoutEmailAddresses,
-} from "../../../../utils/string";
+import { format, sanitize, textIntoParagraphs } from "../../../../utils/string";
+import { describeError } from "../../../../utils/describe-error";
+import { validateAmount } from "../../../../utils/donation";
 import { TIME_ZONE, estonianHour } from "../../../../utils/estonian-time";
 
 /** How long a recipient has to choose when the settings don't say. */
@@ -93,15 +90,11 @@ const PURPOSE = "gift";
 type Split = { organizationInternalId: string; amount: number }[];
 
 /**
- * What went wrong, without an email address in it: a mail server's reply
- * may repeat the address it refused, which is kept no longer than the gift
- * needs it.
+ * What went wrong (describeError): without an email address, which is kept
+ * no longer than the gift needs it, nor, from the database, the personal
+ * data a query was given.
  */
-function describe(error: unknown): string {
-  return withoutEmailAddresses(
-    error instanceof Error ? error.message : String(error),
-  );
-}
+const describe = describeError;
 
 /**
  * A text of an email config, or of the Estonian one when it has none: a
@@ -314,6 +307,26 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const subject = text(
       field(kind === "gift" ? "giftSubject" : "giftReminderSubject"),
     );
+    const heading = text(field("giftHeading"));
+    const paragraph = text(
+      field(
+        kind === "reminder"
+          ? "giftReminderText"
+          : choosing
+            ? "giftOpenText"
+            : "giftText",
+      ),
+    );
+    // Without these, in its language or in Estonian, it would say nothing:
+    // it isn't made, and the scheduler tries it again later, telling the
+    // team in the end (putBack)
+    if (!subject || !heading || !paragraph || (button && !button.text)) {
+      throw new Error(
+        kind === "gift"
+          ? "The gift email's texts aren't written"
+          : "The reminder's texts aren't written",
+      );
+    }
     const wrapper = gift.wrapper ?? giftWrapper(null);
     const { html, text: plain } = giftEmail({
       locale,
@@ -321,18 +334,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       bowUrl: bowUrl(wrapper),
       logo: logoOf(global),
       footer: emailConfig.footerText?.trim() || null,
-      heading: text(field("giftHeading")),
-      paragraphs: [
-        text(
-          field(
-            kind === "reminder"
-              ? "giftReminderText"
-              : choosing
-                ? "giftOpenText"
-                : "giftText",
-          ),
-        ),
-      ].filter(Boolean),
+      heading,
+      paragraphs: [paragraph],
       // When it's theirs to choose, the message waits for them on the page,
       // in the opened gift.
       message:
@@ -764,6 +767,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const parsed = parseGift(donation.gift, now);
       if (!parsed.ok) throw new Error(parsed.reason);
       const amount = typeof donation.amount === "number" ? donation.amount : 0;
+      // Checked here too, before it's split: validateDonation comes after
+      if (!validateAmount(amount)) throw new Error("Invalid amount");
       if (amount < giftSettingsNow.minimumCents) {
         throw new Error("The gift is smaller than the smallest gift");
       }
@@ -816,10 +821,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           `Gift ${gift.id}'s receipt wasn't sent: ${describe(error)}`,
         );
       }
+      // Sent now if it's due, or by the scheduler within a minute: the
+      // receipt went already, so a failure here doesn't have the usual one
+      // go as well
       const now = new Date();
-      const due = await giftsRepository.claimDue(now, { giftId: gift.id });
-      if (due)
-        await logged(due, "sending", (claimed) => sendClaimed(claimed, now));
+      try {
+        const due = await giftsRepository.claimDue(now, { giftId: gift.id });
+        if (due)
+          await logged(due, "sending", (claimed) => sendClaimed(claimed, now));
+      } catch (error) {
+        strapi.log.error(
+          `Gift ${gift.id} wasn't sent when paid for: ${describe(error)}`,
+        );
+      }
       return receipt;
     },
 

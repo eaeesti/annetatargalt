@@ -472,7 +472,7 @@ test.describe("the form", () => {
     await expect(page.locator("body[data-same]")).toHaveCount(1);
   });
 
-  test("stays on the details when Skip to content jumps to them", async ({
+  test("stays on the details when Skip to content moves past the menu", async ({
     page,
   }) => {
     await page.goto("/anneta");
@@ -480,15 +480,15 @@ test.describe("the form", () => {
     await choose(f.choice(HEALTH));
     await f.next.click();
     await expect(f.firstName).toBeVisible();
-    // The page's first stop for Tab: a jump to #main, an entry of its own.
+    // The page's first stop for Tab: on to the content, with no entry of
+    // its own in the history, which Next.js would reload the page for
     const skip = page.getByRole("link", { name: "Liigu sisu juurde" });
     await skip.focus();
     await skip.press("Enter");
-    await expect(page).toHaveURL(/#main$/);
+    await expect(page.locator("main")).toBeFocused();
+    await expect(page).not.toHaveURL(/#main$/);
     await expect(f.firstName).toBeVisible();
-    // Back from it to the details, and from them to the donation.
-    await page.goBack();
-    await expect(f.firstName).toBeVisible();
+    // Back from the details to the donation
     await page.goBack();
     await expect(f.next).toBeVisible();
   });
