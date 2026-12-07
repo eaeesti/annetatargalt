@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { ImageResponse } from "next/og";
 import Bow from "@/components/elements/gift/Bow";
 import type { GiftOptions, GiftWrapper } from "./gift";
 import { BOW_HEIGHT, BOW_WIDTH, RIBBON, RIBBON_ACROSS_TOP } from "./gift-bow";
+import { wrapperKey } from "./gift-box";
 import { getStrapiURL, readStrapiJson } from "./strapi";
 
 /*
@@ -14,13 +14,6 @@ import { getStrapiURL, readStrapiJson } from "./strapi";
  * mail proxies may keep it for good: a new drawing has a new version, and
  * with it new addresses.
  */
-
-/**
- * Which drawing of the box this is, in its pictures' addresses. Raise it,
- * and the backend's (BOX_VERSION in its utils/gift-email), whenever the
- * drawing changes.
- */
-export const BOX_VERSION = 1;
 
 /** The picture's size, in pixels: the backend's, as wide as the email's card */
 const BOX_WIDTH = 600;
@@ -34,21 +27,6 @@ const ACROSS_TOP = BOW_TOP + RIBBON_ACROSS_TOP;
 
 /** Drawn at twice its size, for sharp screens. */
 const SCALE = 2;
-
-/**
- * A paper's key, in its picture's address: the same for papers that look
- * the same, whatever their ids, as the backend works it out (wrapperKey in
- * its utils/gift-wrappers).
- */
-export function wrapperKey({ paper, pattern, inks, ribbon }: GiftWrapper) {
-  const sortedInks = Object.entries(inks).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
-  return createHash("sha256")
-    .update(JSON.stringify([paper, pattern, sortedInks, ribbon]))
-    .digest("hex")
-    .slice(0, 16);
-}
 
 /**
  * A character of the pattern as a shape, centred on (x, y), about as big as

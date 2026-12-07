@@ -1,4 +1,5 @@
-import { BOX_VERSION, boxPicture } from "@/utils/gift-box-image";
+import { BOX_VERSION } from "@/utils/gift-box";
+import { boxPicture } from "@/utils/gift-box-image";
 
 interface Context {
   params: Promise<{ version: string; key: string }>;
