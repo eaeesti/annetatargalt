@@ -116,7 +116,9 @@ test.describe("a gift", () => {
     await g.message.fill("Häid pühi!");
     // The preview is the email the backend makes of it.
     await expect(
-      page.frameLocator("iframe").getByText("Mari, a gift for you"),
+      page
+        .frameLocator("iframe")
+        .getByRole("heading", { name: "Mari, a gift for you" }),
     ).toBeVisible();
     await g.next.click();
     // Who chooses is asked first on the donation's step. Theirs to choose:
@@ -528,7 +530,10 @@ test.describe("a gift, every other way", () => {
       await pickPaper(page, paper);
     }
     const preview = page.frameLocator("iframe");
-    await expect(preview.getByText(", a gift for you")).toBeVisible();
+    // Its heading: the same words are hidden at its top too, for inboxes
+    await expect(
+      preview.getByRole("heading", { name: ", a gift for you" }),
+    ).toBeVisible();
     // Switched in the email at once, without asking the backend again
     const asked: string[] = [];
     page.on("request", (request) => {

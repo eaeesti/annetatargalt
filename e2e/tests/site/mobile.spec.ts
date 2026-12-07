@@ -54,13 +54,14 @@ test("on a phone the gift's preview opens over the form, and Escape closes it", 
   await page.goto("/kingi");
   // A small button by the title, not a bar at the bottom
   const show = page.getByRole("button", { name: "Preview title" });
-  const dialog = page.getByRole("dialog", { name: "Preview title" });
-  await clickToOpen(show, dialog);
-  await expect(
-    dialog.getByRole("heading", { name: "Preview title" }),
-  ).toBeVisible();
+  // Its heading: the dialog's own element has no size, as its panel is
+  // fixed on the screen
+  const preview = page
+    .getByRole("dialog", { name: "Preview title" })
+    .getByRole("heading", { name: "Preview title" });
+  await clickToOpen(show, preview);
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(show).toBeFocused();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
