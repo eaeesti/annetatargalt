@@ -19,7 +19,7 @@ import type {
 import { localeOf, pagePath } from "@/utils/locale";
 import { clearDonationDraft } from "@/utils/donation-draft";
 import { clearGiftDraft } from "@/utils/gift-draft";
-import { forgetPaymentPage, takePaymentPage } from "@/utils/payment-return";
+import { takePaymentPage } from "@/utils/payment-return";
 import { keepInTab, readFromTab } from "@/utils/tab-storage";
 
 interface DecodedDonation {
@@ -116,9 +116,11 @@ export default function ThankYouSection({
   // donation is counted (one-off ones, from either donation form).
   useEffect(() => {
     if (!decoded?.donation) return;
-    if (decoded.donation.gift) clearGiftDraft();
-    else clearDonationDraft();
-    forgetPaymentPage();
+    // The form it was paid from, as kept on the way to the bank
+    const form =
+      takePaymentPage()?.form ?? (decoded.donation.gift ? "gift" : "donation");
+    if (form === "gift") clearGiftDraft();
+    if (form === "donation") clearDonationDraft();
     if (notCountedYet(decoded.donation.id)) {
       track("donation:paid", {
         revenue: decoded.donation.amount / 100,

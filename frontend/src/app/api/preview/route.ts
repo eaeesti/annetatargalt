@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { draftMode } from "next/headers";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
+import { isOwnPath } from "@/utils/own-path";
 
 /** Whether the link was made by Strapi, which shares the secret with us. */
 function isFromStrapi(secret: string | null): boolean {
@@ -22,10 +23,7 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const asked = params.get("path") ?? "/";
   // Only a path on this site, so the link can't send anyone elsewhere
-  const path =
-    asked.startsWith("/") && !asked.startsWith("//") && !asked.includes("\\")
-      ? asked
-      : "/";
+  const path = isOwnPath(asked) ? asked : "/";
 
   const mode = await draftMode();
   if (params.get("status") === "published") {

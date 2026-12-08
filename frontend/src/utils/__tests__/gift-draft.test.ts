@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { giftDraftJson, parseGiftDraft } from "../gift-draft";
 import type { GiftDraft } from "../gift-draft";
-import { isOwnPath } from "../payment-return";
+import { isRecord } from "../object";
+import { isOwnPath } from "../own-path";
 import Proportions from "../proportions";
 
 const causes = [
@@ -52,12 +53,9 @@ function draft(changes: Partial<GiftDraft> = {}) {
 }
 
 /** A kept draft with one of its fields replaced. */
-function withField(
-  part: "gift" | "donation",
-  field: string,
-  value: unknown,
-): string {
-  const kept = JSON.parse(giftDraftJson(draft()));
+function withField(part: "gift" | "donation", field: string, value: unknown) {
+  const kept: unknown = JSON.parse(giftDraftJson(draft()));
+  if (!isRecord(kept) || !isRecord(kept[part])) throw new Error("No draft");
   kept[part][field] = value;
   return JSON.stringify(kept);
 }
@@ -111,5 +109,6 @@ describe("the page a payment was made from", () => {
     expect(isOwnPath("//elsewhere.example")).toBe(false);
     expect(isOwnPath("/\\elsewhere.example")).toBe(false);
     expect(isOwnPath("https://elsewhere.example/")).toBe(false);
+    expect(isOwnPath("/\t/elsewhere.example")).toBe(false);
   });
 });

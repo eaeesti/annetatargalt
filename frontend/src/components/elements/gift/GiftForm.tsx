@@ -116,6 +116,13 @@ function stepOf(state: unknown): number {
     : 0;
 }
 
+/** The step the form opened at, for the history entries it made from there */
+function baseOf(state: unknown): number {
+  return isRecord(state) && typeof state.giftBase === "number"
+    ? state.giftBase
+    : 0;
+}
+
 /** The width at which the preview is beside the form (Tailwind's lg). */
 const WIDE = "(min-width: 64rem)";
 
@@ -298,7 +305,7 @@ export default function GiftForm({
     callTodayUntilHour: options?.callTodayUntilHour ?? 18,
   };
 
-  const causes = activeCauses(section);
+  const causes = useMemo(() => activeCauses(section), [section]);
   const supportOrganization = global.tipOrganizationInternalId;
   const choices = splitChoices(causes, supportOrganization);
   const amountOptions = [section.amount1, section.amount2, section.amount3]
@@ -314,8 +321,8 @@ export default function GiftForm({
 
   // The form as the visitor left it in this tab, or afresh
   const { toKept, fromKept } = useMemo(
-    () => keptCauseKeys(activeCauses(section).data),
-    [section],
+    () => keptCauseKeys(causes.data),
+    [causes],
   );
   const [initial] = useState(() => {
     const fresh: GiftDraft = {
@@ -390,25 +397,32 @@ export default function GiftForm({
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
-  // Kept as the visitor goes, but only once they change something: their
-  // first change is the form started, once each time it's opened
+  // Kept as the visitor goes, but only once they change something. Their
+  // first change to what's filled in, the terms too but not the step, is
+  // the form started, once each time it's opened.
   const keptDraft = useRef<string | null>(null);
+  const filledIn = useRef<string | null>(null);
   const started = useRef(false);
   useEffect(() => {
-    const draftJson = giftDraftJson({
+    const draft = {
       stage,
       gift,
       donation: { ...donation, proportions: toKept(donation.proportions) },
       ownFallback,
-    });
+    };
+    const draftJson = giftDraftJson(draft);
     if (keptDraft.current !== null && draftJson !== keptDraft.current) {
       if (keepsDraft) saveGiftDraft(draftJson);
+    }
+    keptDraft.current = draftJson;
+    const filled = giftDraftJson({ ...draft, stage: 0 }) + donation.acceptTerms;
+    if (filledIn.current !== null && filled !== filledIn.current) {
       if (!started.current) {
         started.current = true;
         track("gift-form:started");
       }
     }
-    keptDraft.current = draftJson;
+    filledIn.current = filled;
   }, [keepsDraft, stage, gift, donation, ownFallback, toKept]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -488,27 +502,43 @@ export default function GiftForm({
   useEffect(() => {
     validSteps.current = stageValidity;
   });
-  // Reloaded on a step's entry, the form starts again at the step its draft
-  // was at (the first, without one), so the entry becomes that step's: the
-  // form's Back from the next one would otherwise land on it and go forward.
-  // (The form made while React hydrates the page has no draft: one made
-  // anew with it puts its step back.)
+  // The entry the form opens on is the step it opens at, which a draft can
+  // make a later one: the steps before that have no entries of their own,
+  // and each entry says which step the form opened at (giftBase). Reloaded
+  // on its own step's entry, it keeps it, with the entries before it. Only
+  // once React has hydrated the page: the form made then, without a draft,
+  // may be made anew with one.
   useEffect(() => {
+    if (!keepsDraft) return;
     const state: unknown = window.history.state;
-    if (
-      isRecord(state) &&
-      typeof state.giftStep === "number" &&
-      state.giftStep !== initial.stage
-    ) {
-      window.history.replaceState({ giftStep: initial.stage }, "");
+    const entryStep =
+      isRecord(state) && typeof state.giftStep === "number"
+        ? state.giftStep
+        : null;
+    if (entryStep === initial.stage) return;
+    if (entryStep !== null || initial.stage > 0) {
+      window.history.replaceState(
+        { giftStep: initial.stage, giftBase: initial.stage },
+        "",
+      );
     }
-  }, [initial.stage]);
+  }, [keepsDraft, initial.stage]);
+  // A step before the one the form opened at, gone back to: its entry is
+  // the one it opened on, which then becomes that step's
+  const backTo = useRef<number | null>(null);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const state: unknown = event.state;
       // An entry with no state is a jump within the page, as "Skip to
       // content" makes: the step stays.
       if (state === null) return;
+      if (backTo.current !== null) {
+        const step = backTo.current;
+        backTo.current = null;
+        window.history.replaceState({ giftStep: step, giftBase: step }, "");
+        setStage(step);
+        return;
+      }
       const step = stepOf(state);
       // Forward to a step only as far as the ones before it are filled in
       const open = validSteps.current.findIndex((valid) => !valid);
@@ -522,11 +552,24 @@ export default function GiftForm({
       track("gift-form:step-opened", {
         step: step === 1 ? "donation" : "details",
       });
-      window.history.pushState({ giftStep: step }, "");
+      window.history.pushState(
+        { giftStep: step, giftBase: baseOf(window.history.state) },
+        "",
+      );
       setStage(step);
     } else if (step < stage && stepOf(window.history.state) === stage) {
-      // Back through the steps' entries, to stay in step with the browser
-      window.history.go(step - stage);
+      // Back through the steps' entries, to stay in step with the browser,
+      // as far as there are any
+      const base = baseOf(window.history.state);
+      if (step >= base) {
+        window.history.go(step - stage);
+      } else if (base < stage) {
+        backTo.current = step;
+        window.history.go(base - stage);
+      } else {
+        window.history.replaceState({ giftStep: step, giftBase: step }, "");
+        setStage(step);
+      }
     } else {
       setStage(step);
     }

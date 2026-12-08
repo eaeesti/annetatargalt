@@ -1,19 +1,18 @@
-import type { PaymentForm } from "./analytics";
 import { isRecord } from "./object";
+import { isOwnPath } from "./own-path";
 import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
 
 /*
  * The bank comes back to the thank-you page whether the donation was paid or
- * not. One that wasn't goes back to the form it was made with, where its
- * draft is, instead of the front page.
+ * not. One that won't be goes back to the form it was made with, instead of
+ * the front page: the donation and gift forms have their drafts there.
  */
 
 const PAYMENT_PAGE_KEY = "paymentPage";
 
-const FORMS: PaymentForm[] = ["donation", "gift", "foreign-donation"];
-
-/** A path of this site: not another site's, as "//host" would be. */
-export const isOwnPath = (path: string) => /^\/(?![/\\])/.test(path);
+/** The forms that go on to the bank */
+const PAYMENT_FORMS = ["donation", "gift", "foreign-donation"] as const;
+export type PaymentForm = (typeof PAYMENT_FORMS)[number];
 
 /** Keeps the page the visitor is on as the one a payment was made from. */
 export function rememberPaymentPage(form: PaymentForm) {
@@ -40,11 +39,6 @@ export function takePaymentPage() {
     return null;
   }
   if (!isRecord(kept) || typeof kept.path !== "string") return null;
-  const form = FORMS.find((known) => known === kept.form);
+  const form = PAYMENT_FORMS.find((known) => known === kept.form);
   return form && isOwnPath(kept.path) ? { path: kept.path, form } : null;
-}
-
-/** Forgets the page, once its payment is made. */
-export function forgetPaymentPage() {
-  forgetInTab(PAYMENT_PAGE_KEY);
 }
