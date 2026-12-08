@@ -15,7 +15,7 @@ const causes = [
   { id: 2, organizations: [{ internalId: "org-c", fund: false }] },
 ];
 
-function draft(changes: Partial<GiftDraft> = {}): GiftDraft {
+function draft(changes: Partial<GiftDraft> = {}) {
   return {
     stage: 2,
     gift: {
@@ -48,7 +48,7 @@ function draft(changes: Partial<GiftDraft> = {}): GiftDraft {
     },
     ownFallback: true,
     ...changes,
-  };
+  } satisfies GiftDraft;
 }
 
 /** A kept draft with one of its fields replaced. */

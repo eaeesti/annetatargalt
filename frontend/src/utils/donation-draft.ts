@@ -120,25 +120,21 @@ export function keptCauseKeys(
   };
 }
 
-/** The kept fields other than the split, or null if any is missing or off. */
-function restoreFields(
-  kept: Record<string, unknown>,
-): Omit<DonationState, "proportions" | "acceptTerms"> | null {
+/**
+ * The kept amount and donor's details, as both donation forms have them, or
+ * null if any is missing or off. A draft kept before the newsletter was
+ * asked about leaves it unticked.
+ */
+export function restoreDonorFields(kept: Record<string, unknown>) {
   const {
     amount,
-    type,
     firstName,
     lastName,
     email,
     idCode,
-    bank,
     companyDonation,
     companyName,
     companyCode,
-    dedicateDonation,
-    dedicationName,
-    dedicationEmail,
-    dedicationMessage,
     paymentMethod,
     newsletter,
   } = kept;
@@ -146,19 +142,13 @@ function restoreFields(
   if (
     typeof amount !== "number" ||
     !(amount > 0) ||
-    (type !== "recurring" && type !== "onetime") ||
     typeof firstName !== "string" ||
     typeof lastName !== "string" ||
     typeof email !== "string" ||
     typeof idCode !== "string" ||
-    typeof bank !== "string" ||
     typeof companyDonation !== "boolean" ||
     typeof companyName !== "string" ||
     typeof companyCode !== "string" ||
-    typeof dedicateDonation !== "boolean" ||
-    typeof dedicationName !== "string" ||
-    typeof dedicationEmail !== "string" ||
-    typeof dedicationMessage !== "string" ||
     (paymentMethod !== "paymentInitiation" && paymentMethod !== "cardPayments")
   ) {
     return null;
@@ -166,21 +156,52 @@ function restoreFields(
 
   return {
     amount,
-    type,
     firstName,
     lastName,
     email,
     idCode,
-    bank,
     companyDonation,
     companyName,
     companyCode,
+    paymentMethod,
+    newsletter: typeof newsletter === "boolean" ? newsletter : false,
+  };
+}
+
+/** The kept fields other than the split, or null if any is missing or off. */
+function restoreFields(
+  kept: Record<string, unknown>,
+): Omit<DonationState, "proportions" | "acceptTerms"> | null {
+  const donor = restoreDonorFields(kept);
+  const {
+    type,
+    bank,
     dedicateDonation,
     dedicationName,
     dedicationEmail,
     dedicationMessage,
-    paymentMethod,
-    newsletter: typeof newsletter === "boolean" ? newsletter : false,
+  } = kept;
+
+  if (
+    !donor ||
+    (type !== "recurring" && type !== "onetime") ||
+    typeof bank !== "string" ||
+    typeof dedicateDonation !== "boolean" ||
+    typeof dedicationName !== "string" ||
+    typeof dedicationEmail !== "string" ||
+    typeof dedicationMessage !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    ...donor,
+    type,
+    bank,
+    dedicateDonation,
+    dedicationName,
+    dedicationEmail,
+    dedicationMessage,
   };
 }
 

@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { at, isRecord } from "@/utils/object";
 import AmountChooser from "../elements/forms/AmountChooser";
 import DonationTypeChooser from "../elements/forms/DonationTypeChooser";
@@ -29,6 +22,7 @@ import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
 import { classes } from "@/utils/react";
+import { useInBrowser } from "@/utils/use-in-browser";
 import {
   ArrowLeftIcon,
   GiftIcon,
@@ -108,8 +102,6 @@ export default function DonationSection(props: DonationSectionProps) {
   );
 }
 
-const neverChanges = () => () => {};
-
 /** Whether a history entry is the details step's, from its state. */
 const isDetailsEntry = (state: unknown) =>
   isRecord(state) && state.donationStage === 1;
@@ -122,11 +114,7 @@ function DonationFormForLink(props: DonationSectionProps) {
   // can't have the draft kept in the visitor's browser. The form is then made
   // anew, with the draft. (The cached pages have the fallback instead, so
   // there this is true from the start.)
-  const inBrowser = useSyncExternalStore(
-    neverChanges,
-    () => true,
-    () => false,
-  );
+  const inBrowser = useInBrowser();
 
   // a link with other choices starts the form afresh
   return (
