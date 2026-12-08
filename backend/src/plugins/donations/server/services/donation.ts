@@ -15,6 +15,7 @@ import {
   findEmailConfig,
   inLocale,
   sendEmail,
+  taxNote,
 } from "../../../../emails";
 import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
@@ -667,6 +668,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
         global.currency,
         donation.locale,
       ),
+      ...taxNote(emailConfig, donation.donor.idCode, donation),
     };
 
     await sendEmail(strapi, {
@@ -767,6 +769,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
         recurringDonation.organizationRecurringDonations,
         global.currency,
         locale,
+      ),
+      ...taxNote(
+        emailConfig,
+        recurringDonation.donor.idCode,
+        recurringDonation,
       ),
     };
 
@@ -1083,6 +1090,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       amount: donation.amount,
       locale,
       donor,
+      companyName: donation.companyName,
+      companyCode: donation.companyCode,
       organizationDonations,
     };
   },
@@ -1130,6 +1139,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       amount: recurringDonation.amount,
       locale,
       donor,
+      companyName: recurringDonation.companyName,
+      companyCode: recurringDonation.companyCode,
       organizationRecurringDonations: organizationRecurringDonationsWithOrgs,
     };
   },

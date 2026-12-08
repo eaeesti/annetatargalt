@@ -269,6 +269,7 @@ test.describe("a gift", () => {
     );
     // The donor chose: its split, under its title
     expect(receipt.text).toContain(`Where it goes:\n${ORGS.fund.title}: 30€`);
+    expect(receipt.text).toContain("Tax note for Näide OÜ (12345678).");
     // Its day hasn't come.
     expect(await emailsTo(friend)).toHaveLength(0);
   });

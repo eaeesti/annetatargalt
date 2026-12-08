@@ -506,6 +506,7 @@ function DonationForm({
         <CheckboxInput
           name="newsletter"
           label={props.newsletterText}
+          description={props.newsletterDescriptionText}
           value={donation.newsletter}
           setValue={(newsletter) => setDonation({ ...donation, newsletter })}
         />

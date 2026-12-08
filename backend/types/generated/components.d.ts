@@ -480,6 +480,7 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
     idCodeText: Schema.Attribute.String;
     lastNameText: Schema.Attribute.String;
     learnMoreText: Schema.Attribute.String;
+    newsletterDescriptionText: Schema.Attribute.String;
     newsletterText: Schema.Attribute.RichText;
     nextButtonText: Schema.Attribute.String;
     notChosenText: Schema.Attribute.String;
