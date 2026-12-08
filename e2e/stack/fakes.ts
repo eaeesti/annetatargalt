@@ -34,7 +34,7 @@ export interface Order {
   notificationUrl: string;
   grandTotal: number;
   method: string;
-  /** What the bank page reported: "PAID", "ABANDONED", or nothing yet. */
+  /** What the bank page reported: "PAID", "ABANDONED", "PENDING", or nothing yet. */
   status: string | null;
 }
 
@@ -145,7 +145,8 @@ function paymentPage(order: Order) {
 <p>Payment for <strong>${escape(order.merchantReference)}</strong>:
 <strong data-testid="amount">${order.grandTotal.toFixed(2)} EUR</strong></p>
 <form method="post" action="/pay/${order.id}/PAID"><button>Approve payment</button></form>
-<form method="post" action="/pay/${order.id}/ABANDONED"><button>Abandon</button></form>`;
+<form method="post" action="/pay/${order.id}/ABANDONED"><button>Abandon</button></form>
+<form method="post" action="/pay/${order.id}/PENDING"><button>Back to the shop</button></form>`;
 }
 
 /** Reports the payment to the backend, then sends the browser back. */
@@ -216,7 +217,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
   }
 
-  const pay = path.match(/^\/pay\/(\d+)(?:\/(PAID|ABANDONED))?$/);
+  const pay = path.match(/^\/pay\/(\d+)(?:\/(PAID|ABANDONED|PENDING))?$/);
   const order = pay ? orders.find((o) => o.id === Number(pay[1])) : undefined;
   if (pay && order) {
     if (req.method === "GET" && !pay[2]) {

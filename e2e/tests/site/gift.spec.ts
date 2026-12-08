@@ -528,7 +528,7 @@ test.describe("a gift, every other way", () => {
     await expect(form(page).otherAmount).toBeVisible();
   });
 
-  test("left unpaid at the bank, goes back to its form as it was", async ({
+  test("left at the bank unpaid, goes back to its form as it was, saying not to pay twice", async ({
     page,
   }) => {
     const donor = uniqueEmail();
@@ -546,9 +546,14 @@ test.describe("a gift, every other way", () => {
     });
     await f.terms.check();
     await g.donate.click();
-    await payAtBank(page, "abandon");
+    // As Montonio has it: PENDING, which the thank-you page asks about a
+    // few more times before going back
+    await payAtBank(page, "leave");
 
-    await page.waitForURL((url) => url.pathname === "/kingi");
+    await page.waitForURL((url) => url.pathname === "/kingi", {
+      timeout: 30_000,
+    });
+    await expect(page.getByText("Payment pending text")).toBeVisible();
     await expect(f.firstName).toHaveValue("Jaan");
     await expect(f.terms).not.toBeChecked();
     // Its first step too, by the form's Back: the browser's goes to the bank

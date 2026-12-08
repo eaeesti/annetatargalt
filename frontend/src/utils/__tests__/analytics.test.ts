@@ -177,7 +177,10 @@ describe("track", () => {
       () => track("donation-split:changed", { how: "moved" }),
     ],
     ["donation-form:went-back", () => track("donation-form:went-back")],
-    ["payment:not-paid", () => track("payment:not-paid", { form: "gift" })],
+    [
+      "payment:not-paid",
+      () => track("payment:not-paid", { form: "gift", pending: true }),
+    ],
     ["gift-form:started", () => track("gift-form:started")],
     [
       "gift-form:step-opened",
