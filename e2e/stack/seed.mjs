@@ -139,9 +139,11 @@ function emailConfigData(locale) {
     senderName: TEXT.senderName,
     confirmationSubject: TEXT.confirmationSubject + tag,
     confirmationText:
-      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= summary %>",
+      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= taxNote %><%= summary %>",
     confirmationHtml:
-      "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p>",
+      "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p><%= taxNoteHtml %>",
+    taxNoteText: "Tax note for an ID code.",
+    companyTaxNoteText: "Tax note for <%= company %>.",
     confirmationReplyTo: "hello@e2e.test",
     contactFormSubmissionSubject: `${TEXT.contactSubject}: <%= name %>`,
     contactFormSubmissionText:
@@ -162,7 +164,7 @@ function emailConfigData(locale) {
     giftReminderText: "Choose by <%= date %>.",
     giftConfirmationSubject: TEXT.giftConfirmationSubject + tag,
     giftConfirmationText:
-      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= delivery %> <%= choice %>\n<%= split %>",
+      "Dear <%= firstName %>, you gave <%= amount %> <%= currency %>.\n<%= delivery %> <%= choice %>\n<%= taxNote %><%= split %>",
     giftConfirmationHtml:
       "<p>Dear <%= firstNameHtml %>, you gave <%= amount %> <%= currency %>.</p><p><%= deliveryHtml %> <%= choiceHtml %></p><%= splitHtml %>",
     giftChosenSubject: `${TEXT.giftChosenSubject} <%= recipientName %>${tag}`,

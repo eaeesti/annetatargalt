@@ -1076,6 +1076,7 @@ export default function GiftForm({
           <CheckboxInput
             name="newsletter"
             label={section.newsletterText}
+            description={section.newsletterDescriptionText}
             value={donation.newsletter}
             setValue={(newsletter) =>
               setDonation((current) => ({ ...current, newsletter }))

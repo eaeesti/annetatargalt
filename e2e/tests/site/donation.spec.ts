@@ -74,6 +74,8 @@ test.describe("one-off donation", () => {
     expect(confirmation.text).toContain("Dear Mari, you gave 30 €.");
     expect(confirmation.text).toContain(`${ORGS.fund.title}: 15€`);
     expect(confirmation.text).toContain(`${ORGS.climateFund.title}: 15€`);
+    // Without an ID code or a company, there's no tax refund to speak of.
+    expect(confirmation.text).not.toContain("Tax note");
     expect(confirmation.text).toMatch(/api\/email-settings\?locale=et#token=/);
   });
 
@@ -156,11 +158,12 @@ test.describe("one-off donation", () => {
   });
 
   test("as a company", async ({ page }) => {
+    const email = uniqueEmail();
     await page.goto("/anneta");
     await toPayment(page, {
       firstName: "Fiona",
       lastName: "Firma",
-      email: uniqueEmail(),
+      email,
     });
     const f = form(page);
     await f.terms.check();
@@ -186,6 +189,9 @@ test.describe("one-off donation", () => {
     await expect(
       page.getByRole("heading", { name: /Thank you, Fiona/ }),
     ).toBeVisible();
+    // The tax refund's paragraph, for the company
+    const confirmation = await waitForEmail(email, TEXT.confirmationSubject);
+    expect(confirmation.text).toContain("Tax note for Näide OÜ (12345678).");
   });
 
   test("left unpaid at the bank goes back to its form, unconfirmed", async ({

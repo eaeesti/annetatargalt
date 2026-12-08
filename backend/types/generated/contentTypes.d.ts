@@ -815,6 +815,12 @@ export interface ApiEmailConfigEmailConfig extends Struct.SingleTypeSchema {
     };
   };
   attributes: {
+    companyTaxNoteText: Schema.Attribute.Text &
+      Schema.Attribute.SetPluginOptions<{
+        i18n: {
+          localized: true;
+        };
+      }>;
     confirmationHtml: Schema.Attribute.Text &
       Schema.Attribute.SetPluginOptions<{
         i18n: {
@@ -1104,6 +1110,12 @@ export interface ApiEmailConfigEmailConfig extends Struct.SingleTypeSchema {
       Schema.Attribute.SetPluginOptions<{
         i18n: {
           localized: false;
+        };
+      }>;
+    taxNoteText: Schema.Attribute.Text &
+      Schema.Attribute.SetPluginOptions<{
+        i18n: {
+          localized: true;
         };
       }>;
     updatedAt: Schema.Attribute.DateTime;

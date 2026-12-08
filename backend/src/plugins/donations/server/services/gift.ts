@@ -20,6 +20,7 @@ import {
   logoOf,
   sendEmail,
   sendFailure,
+  taxNote,
   teamAddresses,
   unsubscribeHeaders,
 } from "../../../../emails";
@@ -608,7 +609,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   async function donorEmailData(
     gift: Gift,
     facts: Awaited<ReturnType<typeof donationFacts>>,
-    donor: { firstName: string | null; lastName: string | null },
+    donor: {
+      firstName: string | null;
+      lastName: string | null;
+      idCode: string | null;
+    },
     emailConfig: NonNullable<Awaited<ReturnType<typeof findEmailConfig>>>,
     estonian: Awaited<ReturnType<typeof findEmailConfig>>,
     locale: Locale,
@@ -659,6 +664,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       deliveryHtml: sanitize(delivery),
       choice,
       choiceHtml: sanitize(choice),
+      ...taxNote(
+        {
+          taxNoteText: textOf(emailConfig, estonian, "taxNoteText"),
+          companyTaxNoteText: textOf(
+            emailConfig,
+            estonian,
+            "companyTaxNoteText",
+          ),
+        },
+        donor.idCode,
+        facts.donation,
+      ),
     };
   }
 

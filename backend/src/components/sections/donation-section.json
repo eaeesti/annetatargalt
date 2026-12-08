@@ -144,6 +144,9 @@
     "newsletterText": {
       "type": "richtext"
     },
+    "newsletterDescriptionText": {
+      "type": "string"
+    },
     "otherAmountOptionText": {
       "type": "string"
     },

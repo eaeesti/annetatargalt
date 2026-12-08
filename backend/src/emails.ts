@@ -13,6 +13,7 @@ import type { UnsubscribeKind } from "./utils/email-preferences";
 import { DEFAULT_LOCALE, type Locale } from "./utils/locale";
 import { formatAmount, withCurrency } from "./utils/money";
 import { isRecord } from "./utils/narrow";
+import { sanitize } from "./utils/string";
 
 /**
  * Something from the CMS in a language, or in Estonian when it has no version
@@ -113,6 +114,39 @@ export function emailSummary(
       return `${organization?.title}: ${withCurrency(formatted, currency, locale)}`;
     })
     .join("\n");
+}
+
+/**
+ * A confirmation's paragraph on the tax refund, as the email config words
+ * it, for its template's <%= taxNote %> (or <%= taxNoteHtml %>): only for a
+ * donation that can be reported for one, with the donor's ID code or a
+ * company's name and code. A company's has its name and code for its
+ * <%= company %>, as "Company (12345678)".
+ */
+export function taxNote(
+  emailConfig: {
+    taxNoteText?: string | null;
+    companyTaxNoteText?: string | null;
+  },
+  idCode: string | null | undefined,
+  donation: { companyName?: string | null; companyCode?: string | null },
+): { taxNote: string; taxNoteHtml: string } {
+  const name = donation.companyName?.trim();
+  const code = donation.companyCode?.trim();
+  const note = (
+    name && code
+      ? (emailConfig.companyTaxNoteText ?? "").replace(
+          /<%=\s*company\s*%>/g,
+          () => `${name} (${code})`,
+        )
+      : idCode?.trim()
+        ? (emailConfig.taxNoteText ?? "")
+        : ""
+  ).trim();
+  return {
+    taxNote: note ? `${note}\n\n` : "",
+    taxNoteHtml: note ? `<p>${sanitize(note)}</p>\n\n` : "",
+  };
 }
 
 interface FrameTexts {

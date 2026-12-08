@@ -377,7 +377,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     };
     return ctx.send({
       donation: {
-        ...donation,
+        id: donation.id,
+        amount: donation.amount,
+        locale: donation.locale,
+        organizationDonations: donation.organizationDonations,
         donor: donation.donor
           ? { firstName: donation.donor.firstName }
           : undefined,
