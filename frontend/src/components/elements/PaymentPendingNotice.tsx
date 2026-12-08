@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   forgetUnconfirmedPayment,
-  paymentUnconfirmedHere,
+  paymentUnconfirmedAt,
 } from "@/utils/payment-return";
 
 /**
@@ -9,7 +10,8 @@ import {
  * once, in the browser, and then forgotten, so the form says so only once.
  */
 export function useUnconfirmedPayment(inBrowser: boolean) {
-  const [here] = useState(() => inBrowser && paymentUnconfirmedHere());
+  const pathname = usePathname();
+  const [here] = useState(() => inBrowser && paymentUnconfirmedAt(pathname));
   useEffect(() => {
     if (here) forgetUnconfirmedPayment();
   }, [here]);
