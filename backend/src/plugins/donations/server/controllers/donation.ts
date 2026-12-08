@@ -82,6 +82,14 @@ const TOO_MANY_DONATIONS = {
   error: "Too many donations from here. Try again in an hour.",
 };
 
+/** Whether the token's donation has been finalized, as its webhook does once it's paid */
+async function paidSince(decoded: MontonioDecodedToken) {
+  const id = Number(decoded.merchant_reference?.split(" ").pop());
+  if (!Number.isInteger(id)) return false;
+  const donation = await donationsRepo.findById(id);
+  return donation?.finalized === true;
+}
+
 export default ({ strapi }: { strapi: Core.Strapi }) => ({
   async donate(ctx: Context) {
     const donation = ctx.request.body;
@@ -329,10 +337,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       return ctx.badRequest("Invalid payment token");
     }
 
-    // The thank-you page goes back to the form only for a payment that
-    // won't go through, not one still on its way (PENDING), which paying
-    // again would pay twice
-    if (decoded.paymentStatus !== "PAID") {
+    // A donor who leaves the bank without paying comes back PENDING, as
+    // does one whose payment is still on its way, and paid since if its
+    // webhook has finalized the donation. Not paid, the thank-you page is
+    // told the status: it asks again a while for PENDING, then goes back to
+    // the form, telling the donor not to pay twice.
+    if (
+      decoded.paymentStatus !== "PAID" &&
+      !(decoded.paymentStatus === "PENDING" && (await paidSince(decoded)))
+    ) {
       return ctx.badRequest("Payment not paid", {
         paymentStatus: decoded.paymentStatus,
       });

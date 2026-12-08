@@ -92,6 +92,9 @@ import type {
   StrapiGiftForm,
   StrapiGlobal,
 } from "@/types/generated/strapi";
+import PaymentPendingNotice, {
+  useUnconfirmedPayment,
+} from "@/components/elements/PaymentPendingNotice";
 
 interface GiftFormProps {
   section: StrapiDonationSection;
@@ -376,6 +379,8 @@ export default function GiftForm({
   const [gift, setGift] = useState(initial.gift);
   const [donation, setDonation] = useState(initial.donation);
   const [ownFallback, setOwnFallback] = useState(initial.ownFallback);
+  // Back from the bank with a payment that may yet go through
+  const unconfirmed = useUnconfirmedPayment(keepsDraft);
   // Of the fields a draft reopened at a later step doesn't show: what they
   // say of themselves once they're shown
   const [validity, setValidity] = useState<Record<string, boolean>>(() => ({
@@ -1277,6 +1282,9 @@ export default function GiftForm({
             goTo={toStep}
             label={ui.giftSteps}
           />
+          {unconfirmed && (
+            <PaymentPendingNotice text={section.paymentPendingText} />
+          )}
         </div>
         <form
           ref={fieldsRef}

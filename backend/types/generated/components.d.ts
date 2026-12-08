@@ -493,6 +493,7 @@ export interface SectionsDonationSection extends Struct.ComponentSchema {
       Schema.Attribute.DefaultTo<'Pangalink'>;
     paymentMethodText: Schema.Attribute.String &
       Schema.Attribute.DefaultTo<'Makseviis'>;
+    paymentPendingText: Schema.Attribute.Text;
     paymentProviderLogo: Schema.Attribute.Component<'elements.image', false>;
     paymentProviderText: Schema.Attribute.String;
     paymentTitle: Schema.Attribute.String;

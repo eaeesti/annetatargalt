@@ -147,6 +147,9 @@
     "newsletterDescriptionText": {
       "type": "string"
     },
+    "paymentPendingText": {
+      "type": "text"
+    },
     "otherAmountOptionText": {
       "type": "string"
     },

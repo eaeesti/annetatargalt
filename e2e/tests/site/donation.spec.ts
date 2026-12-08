@@ -214,6 +214,8 @@ test.describe("one-off donation", () => {
     await page.waitForURL((url) => url.pathname === "/anneta");
     await expect(f.firstName).toHaveValue("Pille");
     await expect(f.terms).not.toBeChecked();
+    // Abandoned, it won't go through: nothing to say about paying twice
+    await expect(page.getByText("Payment pending text")).toBeHidden();
     // The confirmation goes out with the notification, before the redirect.
     expect(await emailsTo(email)).toHaveLength(0);
   });

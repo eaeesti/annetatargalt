@@ -42,3 +42,26 @@ export function takePaymentPage() {
   const form = PAYMENT_FORMS.find((known) => known === kept.form);
   return form && isOwnPath(kept.path) ? { path: kept.path, form } : null;
 }
+
+const UNCONFIRMED_KEY = "paymentUnconfirmed";
+
+/**
+ * Marks the form at path as one whose payment came back still on its way
+ * (PENDING): it may yet go through, which the form then says.
+ */
+export function markPaymentUnconfirmed(path: string) {
+  keepInTab(UNCONFIRMED_KEY, path);
+}
+
+/** Whether this page's form is one whose payment came back unconfirmed */
+export function paymentUnconfirmedHere() {
+  return (
+    readFromTab(UNCONFIRMED_KEY) ===
+    window.location.pathname + window.location.search
+  );
+}
+
+/** Forgets it, once the form has said so */
+export function forgetUnconfirmedPayment() {
+  forgetInTab(UNCONFIRMED_KEY);
+}

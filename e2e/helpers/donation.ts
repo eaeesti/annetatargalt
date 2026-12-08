@@ -111,12 +111,17 @@ export async function toPayment(
 /** On the fake bank's page: pays, or gives up. */
 export async function payAtBank(
   page: Page,
-  outcome: "pay" | "abandon" = "pay",
+  /** "leave": back to the shop unpaid, as Montonio then says PENDING */
+  outcome: "pay" | "abandon" | "leave" = "pay",
 ) {
   await page.waitForURL(`${URLS.fakes}/pay/**`);
   await page
     .getByRole("button", {
-      name: outcome === "pay" ? "Approve payment" : "Abandon",
+      name: {
+        pay: "Approve payment",
+        abandon: "Abandon",
+        leave: "Back to the shop",
+      }[outcome],
     })
     .click();
 }

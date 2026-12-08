@@ -328,6 +328,7 @@ export interface StrapiDonationSection {
   termsText: string | null;
   newsletterText: string | null;
   newsletterDescriptionText: string | null;
+  paymentPendingText: string | null;
   otherAmountOptionText: string | null;
   donationTypeText: string | null;
   backButtonText: string | null;

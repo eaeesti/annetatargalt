@@ -63,6 +63,9 @@ import {
   splitFacts,
   supportShare,
 } from "@/utils/donation-amounts";
+import PaymentPendingNotice, {
+  useUnconfirmedPayment,
+} from "@/components/elements/PaymentPendingNotice";
 
 interface DonationSectionProps extends StrapiDonationSection {
   global: StrapiGlobal;
@@ -222,6 +225,8 @@ function DonationForm({
       : { stage: 0, donation };
   });
   const [donation, setDonation] = useState(initial.donation);
+  // Back from the bank with a payment that may yet go through
+  const unconfirmed = useUnconfirmedPayment(keepsDraft);
 
   const [validity, setValidity] = useState<Record<string, boolean>>({});
   const stageValidity: Record<number, boolean> = {
@@ -818,6 +823,9 @@ function DonationForm({
             onSubmit={(event) => event.preventDefault()}
           >
             {back}
+            {unconfirmed && (
+              <PaymentPendingNotice text={props.paymentPendingText} />
+            )}
             <div className="flex flex-col gap-4 lg:hidden">
               <SummaryBar
                 title={props.overviewTitle}

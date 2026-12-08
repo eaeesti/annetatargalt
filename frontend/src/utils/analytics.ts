@@ -96,7 +96,11 @@ export interface Events {
    * Back from the bank unpaid, as when it was cancelled there, to the form
    * it was made with
    */
-  "payment:not-paid": { form: PaymentForm };
+  "payment:not-paid": {
+    form: PaymentForm;
+    /** Still on its way (PENDING), as when the donor left the bank unpaid */
+    pending: boolean;
+  };
 
   // The gift form, and the page its recipient opens it on
   /** The visitor's first change to it, once each time it's opened */

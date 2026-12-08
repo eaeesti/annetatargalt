@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { track } from "@/utils/analytics";
 import { fetcher } from "@/utils/react";
 import Markdown from "../elements/Markdown";
@@ -19,7 +19,10 @@ import type {
 import { localeOf, pagePath } from "@/utils/locale";
 import { clearDonationDraft } from "@/utils/donation-draft";
 import { clearGiftDraft } from "@/utils/gift-draft";
-import { takePaymentPage } from "@/utils/payment-return";
+import {
+  markPaymentUnconfirmed,
+  takePaymentPage,
+} from "@/utils/payment-return";
 import { keepInTab, readFromTab } from "@/utils/tab-storage";
 
 interface DecodedDonation {
@@ -64,11 +67,17 @@ interface Decoded {
   error?: { details?: { paymentStatus?: unknown } };
 }
 
-/**
- * The bank's statuses for a payment that won't go through. Any other one
- * (PENDING, say) may still be paid, and paying again would pay twice.
- */
+/** The bank's statuses for a payment that won't go through */
 const NOT_GOING_THROUGH: unknown[] = ["ABANDONED", "VOIDED"];
+
+/**
+ * How many more times, and how far apart, the page asks about a payment
+ * still on its way (PENDING): as a donor who left the bank without paying
+ * comes back, or one whose payment the bank is still sending, which its
+ * webhook may report paid in a moment.
+ */
+const PENDING_CHECKS = 4;
+const PENDING_CHECK_MS = 2500;
 
 export default function ThankYouSection({
   title,
@@ -91,26 +100,47 @@ export default function ThankYouSection({
     : null;
 
   // A token that doesn't decode gets Strapi's error body, with no donation.
-  const { data: decoded, isLoading } = useSWR<Decoded>(decodeURL, fetcher);
+  const {
+    data: decoded,
+    isLoading,
+    mutate,
+  } = useSWR<Decoded>(decodeURL, fetcher);
+  const status = decoded?.error?.details?.paymentStatus;
+
+  // On its way: asked about again a few times, as the same answer again
+  // wouldn't change what the page has
+  const [checks, setChecks] = useState(0);
+  const checking = !decoded?.donation && status === "PENDING";
+  useEffect(() => {
+    if (!checking || checks >= PENDING_CHECKS) return;
+    const again = setTimeout(async () => {
+      await mutate();
+      setChecks((done) => done + 1);
+    }, PENDING_CHECK_MS);
+    return () => clearTimeout(again);
+  }, [checking, checks, mutate]);
 
   // Not paid: back to the form it was made with, where its draft is, if it
-  // was cancelled at the bank; else to the front page. Once: a second run
-  // (a retry, React's checks in development) would find the form forgotten.
+  // won't go through, or may not have (then the form says not to pay twice);
+  // else to the front page. Once: a second run (a retry, React's checks in
+  // development) would find the form forgotten.
   const left = useRef(false);
   useEffect(() => {
     if (isLoading || decoded?.donation || left.current) return;
+    if (checking && checks < PENDING_CHECKS) return;
     left.current = true;
     const from = takePaymentPage();
-    const cancelled = NOT_GOING_THROUGH.includes(
-      decoded?.error?.details?.paymentStatus,
-    );
-    if (from && cancelled) {
-      track("payment:not-paid", { form: from.form });
+    const cancelled = NOT_GOING_THROUGH.includes(status);
+    // Only the forms that can say so
+    const unconfirmed = checking && from?.form !== "foreign-donation";
+    if (from && (cancelled || unconfirmed)) {
+      if (unconfirmed) markPaymentUnconfirmed(from.path);
+      track("payment:not-paid", { form: from.form, pending: unconfirmed });
       router.replace(from.path);
     } else {
       router.replace(pagePath("/", locale));
     }
-  }, [isLoading, decoded, router, locale]);
+  }, [isLoading, decoded, checking, checks, status, router, locale]);
 
   // Only a paid donation decodes: its form's draft is done with, and the
   // donation is counted (one-off ones, from either donation form).
