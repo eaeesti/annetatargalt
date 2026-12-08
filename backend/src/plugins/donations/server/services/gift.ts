@@ -664,18 +664,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       deliveryHtml: sanitize(delivery),
       choice,
       choiceHtml: sanitize(choice),
-      ...taxNote(
-        {
-          taxNoteText: textOf(emailConfig, estonian, "taxNoteText"),
-          companyTaxNoteText: textOf(
-            emailConfig,
-            estonian,
-            "companyTaxNoteText",
-          ),
-        },
-        donor.idCode,
-        facts.donation,
-      ),
+      // As the donation's own confirmation has it: in its language only
+      ...taxNote(emailConfig, donor.idCode, facts.donation),
     };
   }
 

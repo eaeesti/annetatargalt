@@ -145,7 +145,10 @@ export function taxNote(
   ).trim();
   return {
     taxNote: note ? `${note}\n\n` : "",
-    taxNoteHtml: note ? `${textIntoParagraphs(sanitize(note))}\n\n` : "",
+    // A paragraph a line, with none for a blank one
+    taxNoteHtml: note
+      ? `${textIntoParagraphs(sanitize(note).replace(/\n\s*\n/g, "\n"))}\n\n`
+      : "",
   };
 }
 

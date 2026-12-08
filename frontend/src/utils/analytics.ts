@@ -1,4 +1,5 @@
 import type { DonationType } from "./donation-draft";
+import type { PaymentForm } from "./payment-return";
 import { PLAUSIBLE_EVENTS } from "./plausible-events";
 
 /**
@@ -144,9 +145,6 @@ export interface Events {
     network: "facebook" | "twitter" | "bluesky" | "threads" | "linkedin";
   };
 }
-
-/** The forms that go on to the bank */
-export type PaymentForm = "donation" | "gift" | "foreign-donation";
 
 /** "network" when no answer came, "server" when the answer was an error */
 type FailureReason = "network" | "server";

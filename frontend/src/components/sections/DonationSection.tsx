@@ -424,16 +424,20 @@ function DonationForm({
     }
 
     const data = await readStrapiJson<{ redirectURL: string }>(response);
-    if (data.redirectURL) {
+    if (donation.type === "onetime" && data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
       rememberPaymentPage("donation");
       router.push(data.redirectURL);
+      return;
+    }
+    // monthly: the donation is saved, and the donor goes on to their bank's
+    // standing order, or gets its details
+    track("recurring-donation:created", { amount: donation.amount });
+    clearDonationDraft();
+    if (data.redirectURL) {
+      router.push(data.redirectURL);
     } else {
-      // monthly: the donation is saved and the donor gets the standing
-      // order's details
-      track("recurring-donation:created", { amount: donation.amount });
-      clearDonationDraft();
       setDonated(true);
     }
   };

@@ -28,6 +28,8 @@ describe("a confirmation's paragraph on the tax refund", () => {
   it("keeps an editor's line breaks as paragraphs", () => {
     const note = taxNote({ taxNoteText: "One.\nTwo." }, "49001010000", {});
     expect(note.taxNoteHtml).toBe("<p>One.</p>\n<p>Two.</p>\n\n");
+    const blank = taxNote({ taxNoteText: "One.\n\nTwo." }, "49001010000", {});
+    expect(blank.taxNoteHtml).toBe("<p>One.</p>\n<p>Two.</p>\n\n");
   });
 
   it("isn't there without an ID code, or with half a company", () => {
