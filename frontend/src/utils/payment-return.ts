@@ -1,3 +1,5 @@
+import type { PaymentForm } from "./analytics";
+import { isRecord } from "./object";
 import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
 
 /*
@@ -8,22 +10,38 @@ import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
 
 const PAYMENT_PAGE_KEY = "paymentPage";
 
+const FORMS: PaymentForm[] = ["donation", "gift", "foreign-donation"];
+
 /** A path of this site: not another site's, as "//host" would be. */
 export const isOwnPath = (path: string) => /^\/(?![/\\])/.test(path);
 
 /** Keeps the page the visitor is on as the one a payment was made from. */
-export function rememberPaymentPage(): void {
+export function rememberPaymentPage(form: PaymentForm): void {
   keepInTab(
     PAYMENT_PAGE_KEY,
-    window.location.pathname + window.location.search,
+    JSON.stringify({
+      path: window.location.pathname + window.location.search,
+      form,
+    }),
   );
 }
 
-/** The page the last payment was made from, which is then forgotten. */
-export function takePaymentPage(): string | null {
-  const path = readFromTab(PAYMENT_PAGE_KEY);
+/**
+ * The page the last payment was made from, and its form, which are then
+ * forgotten.
+ */
+export function takePaymentPage(): { path: string; form: PaymentForm } | null {
+  const json = readFromTab(PAYMENT_PAGE_KEY);
   forgetInTab(PAYMENT_PAGE_KEY);
-  return path && isOwnPath(path) ? path : null;
+  let kept: unknown;
+  try {
+    kept = JSON.parse(json ?? "null");
+  } catch {
+    return null;
+  }
+  if (!isRecord(kept) || typeof kept.path !== "string") return null;
+  const form = FORMS.find((known) => known === kept.form);
+  return form && isOwnPath(kept.path) ? { path: kept.path, form } : null;
 }
 
 /** Forgets the page, once its payment is made. */

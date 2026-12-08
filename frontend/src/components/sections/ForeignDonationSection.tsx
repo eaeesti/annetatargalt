@@ -94,7 +94,7 @@ export default function ForeignDonationSection(
     }
 
     const data = await readStrapiJson<{ redirectURL: string }>(response);
-    rememberPaymentPage();
+    rememberPaymentPage("foreign-donation");
     router.push(data.redirectURL);
   };
 

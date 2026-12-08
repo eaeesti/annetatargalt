@@ -43,6 +43,7 @@ describe("track", () => {
       payment_method: undefined,
       company: false,
       dedication: false,
+      newsletter: false,
       from_link: true,
     });
 
@@ -57,6 +58,7 @@ describe("track", () => {
       custom_split: false,
       company: false,
       dedication: false,
+      newsletter: false,
       from_link: true,
     });
   });
@@ -98,6 +100,7 @@ describe("track", () => {
           payment_method: "card",
           company: false,
           dedication: false,
+          newsletter: true,
           from_link: false,
         }),
       "donation-clicked",
@@ -111,7 +114,8 @@ describe("track", () => {
       "donation-recurring-created",
     ],
     [
-      () => track("donation:paid", { revenue: 21, currency: "EUR" }),
+      () =>
+        track("donation:paid", { revenue: 21, currency: "EUR", gift: false }),
       "donation-paid",
     ],
     [
@@ -173,6 +177,14 @@ describe("track", () => {
       () => track("donation-split:changed", { how: "moved" }),
     ],
     ["donation-form:went-back", () => track("donation-form:went-back")],
+    ["payment:not-paid", () => track("payment:not-paid", { form: "gift" })],
+    ["gift-form:started", () => track("gift-form:started")],
+    [
+      "gift-form:step-opened",
+      () => track("gift-form:step-opened", { step: "details" }),
+    ],
+    ["gift-preview:opened", () => track("gift-preview:opened")],
+    ["gift:opened", () => track("gift:opened", { chooser: "recipient" })],
   ];
   it.each(newEvents)(
     "sends %s to Umami only, as it came after Plausible's goals",
@@ -187,7 +199,7 @@ describe("track", () => {
   it("holds events from before the scripts ran until the page has loaded", () => {
     stubBrowser({ loaded: false, scripts: false });
 
-    track("donation:paid", { revenue: 21, currency: "EUR" });
+    track("donation:paid", { revenue: 21, currency: "EUR", gift: false });
     track("page:not-found");
 
     // Plausible's queue is the one its script reads when it starts
@@ -200,7 +212,7 @@ describe("track", () => {
     for (const listener of onLoad) listener();
     expect(onLoad).toHaveLength(1);
     expect(umami.track.mock.calls).toEqual([
-      ["donation:paid", { revenue: 21, currency: "EUR" }],
+      ["donation:paid", { revenue: 21, currency: "EUR", gift: false }],
       ["page:not-found", undefined],
     ]);
   });
