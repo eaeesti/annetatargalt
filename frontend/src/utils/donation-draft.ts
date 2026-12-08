@@ -1,5 +1,6 @@
 import { isRecord } from "./object";
 import Proportions from "./proportions";
+import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
 import type { ProportionEntry, ProportionKey } from "./proportions";
 
 export type DonationType = "onetime" | "recurring";
@@ -46,7 +47,9 @@ interface KeptShare {
   proportions?: Record<string, KeptShare>;
 }
 
-function keptShares(proportions: Proportions): Record<string, KeptShare> {
+export function keptShares(
+  proportions: Proportions,
+): Record<string, KeptShare> {
   return Object.fromEntries(
     proportions
       .entries()
@@ -63,7 +66,7 @@ function keptShares(proportions: Proportions): Record<string, KeptShare> {
  * draft from the form with sliders also kept their locks and whether the
  * experts decide, which are passed over.)
  */
-function restoreShares(
+export function restoreShares(
   kept: unknown,
   current: Proportions,
 ): Proportions | null {
@@ -95,6 +98,26 @@ function restoreShares(
     ]);
   }
   return new Proportions(entries);
+}
+
+/**
+ * A draft names causes by their document id, the same in every language, so
+ * switching language keeps the split: a cause's own id differs between
+ * languages. (Organizations are named by their internal id, which doesn't.)
+ */
+export function keptCauseKeys(
+  causes: Array<{ id: ProportionKey; documentId: ProportionKey }>,
+) {
+  const documentIdOf = new Map(
+    causes.map((cause) => [cause.id, cause.documentId]),
+  );
+  const idOf = new Map(causes.map((cause) => [cause.documentId, cause.id]));
+  return {
+    toKept: (proportions: Proportions) =>
+      proportions.renameKeys((key) => documentIdOf.get(key) ?? key),
+    fromKept: (proportions: Proportions) =>
+      proportions.renameKeys((key) => idOf.get(key) ?? key),
+  };
 }
 
 /** The kept fields other than the split, or null if any is missing or off. */
@@ -230,30 +253,15 @@ export function parseDonationDraft(
   };
 }
 
-// The tab's storage can be switched off or full. The form then works as it
-// would without a draft.
-
 export function loadDonationDraft(): string | null {
-  try {
-    return sessionStorage.getItem(DRAFT_KEY);
-  } catch {
-    return null;
-  }
+  return readFromTab(DRAFT_KEY);
 }
 
 export function saveDonationDraft(json: string): void {
-  try {
-    sessionStorage.setItem(DRAFT_KEY, json);
-  } catch {
-    // kept no draft
-  }
+  keepInTab(DRAFT_KEY, json);
 }
 
 /** Forgets the draft, once its donation is made. */
 export function clearDonationDraft(): void {
-  try {
-    sessionStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // there was none to forget
-  }
+  forgetInTab(DRAFT_KEY);
 }

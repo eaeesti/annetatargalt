@@ -39,7 +39,6 @@ import CauseChooser, {
   causeChooserTexts,
 } from "../elements/forms/CauseChooser";
 import Proportions from "@/utils/proportions";
-import type { ProportionKey } from "@/utils/proportions";
 import Modal from "../Modal";
 import type { ModalData } from "../Modal";
 import CompanyInput from "../elements/forms/CompanyInput";
@@ -58,11 +57,13 @@ import { localeOf } from "@/utils/locale";
 import {
   clearDonationDraft,
   donationDraftJson,
+  keptCauseKeys,
   loadDonationDraft,
   parseDonationDraft,
   saveDonationDraft,
 } from "@/utils/donation-draft";
 import type { DonationState } from "@/utils/donation-draft";
+import { rememberPaymentPage } from "@/utils/payment-return";
 import {
   splitChoices,
   splitFacts,
@@ -189,19 +190,7 @@ function DonationForm({
       ),
     );
 
-  // A draft names causes by their document id, the same in every language,
-  // so switching language keeps the split: a cause's own id differs between
-  // languages. (Organizations are named by their internal id, which doesn't.)
-  const documentIdOf = new Map<ProportionKey, ProportionKey>(
-    causes.data.map((cause) => [cause.id, cause.documentId]),
-  );
-  const idOf = new Map<ProportionKey, ProportionKey>(
-    causes.data.map((cause) => [cause.documentId, cause.id]),
-  );
-  const toKept = (proportions: Proportions) =>
-    proportions.renameKeys((key) => documentIdOf.get(key) ?? key);
-  const fromKept = (proportions: Proportions) =>
-    proportions.renameKeys((key) => idOf.get(key) ?? key);
+  const { toKept, fromKept } = keptCauseKeys(causes.data);
 
   // The form as the visitor left it in this tab, or as the link chooses it.
   const [initial] = useState(() => {
@@ -450,6 +439,7 @@ function DonationForm({
     if (data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
+      rememberPaymentPage();
       router.push(data.redirectURL);
     } else {
       // monthly: the donation is saved and the donor gets the standing

@@ -18,6 +18,8 @@ import type {
 } from "@/types/generated/strapi";
 import { localeOf, pagePath } from "@/utils/locale";
 import { clearDonationDraft } from "@/utils/donation-draft";
+import { clearGiftDraft } from "@/utils/gift-draft";
+import { forgetPaymentPage, takePaymentPage } from "@/utils/payment-return";
 
 interface DecodedDonation {
   id: number;
@@ -86,17 +88,21 @@ export default function ThankYouSection({
     fetcher,
   );
 
+  // Not paid, as when it was cancelled at the bank: back to the form it was
+  // made with, where its draft is, or else to the front page
   useEffect(() => {
     if (!isLoading && !decoded?.donation) {
-      router.push(pagePath("/", locale));
+      router.replace(takePaymentPage() ?? pagePath("/", locale));
     }
   }, [isLoading, decoded, router, locale]);
 
-  // Only a paid donation decodes: the donation form's draft is done with, and
-  // the donation is counted (one-off ones, from either donation form).
+  // Only a paid donation decodes: the forms' drafts are done with, and the
+  // donation is counted (one-off ones, from either donation form).
   useEffect(() => {
     if (!decoded?.donation) return;
     clearDonationDraft();
+    clearGiftDraft();
+    forgetPaymentPage();
     if (notCountedYet(decoded.donation.id)) {
       track("donation:paid", {
         revenue: decoded.donation.amount / 100,

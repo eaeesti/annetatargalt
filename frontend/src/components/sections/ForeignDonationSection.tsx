@@ -16,6 +16,7 @@ import Modal from "../Modal";
 import type { ModalData } from "../Modal";
 import { useRouter } from "next/navigation";
 import { track } from "@/utils/analytics";
+import { rememberPaymentPage } from "@/utils/payment-return";
 import type {
   StrapiGlobal,
   StrapiForeignDonationSection,
@@ -93,6 +94,7 @@ export default function ForeignDonationSection(
     }
 
     const data = await readStrapiJson<{ redirectURL: string }>(response);
+    rememberPaymentPage();
     router.push(data.redirectURL);
   };
 

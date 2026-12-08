@@ -527,6 +527,36 @@ test.describe("a gift, every other way", () => {
     await expect(form(page).otherAmount).toBeVisible();
   });
 
+  test("left unpaid at the bank, goes back to its form as it was", async ({
+    page,
+  }) => {
+    const donor = uniqueEmail();
+    await page.goto("/kingi");
+    const g = giftForm(page);
+    const f = form(page);
+    await giftByEmail(page, uniqueEmail("friend"));
+    await g.next.click();
+    await choose(f.choice(CAUSES.health.title));
+    await g.next.click();
+    await fillDetails(page, {
+      firstName: "Jaan",
+      lastName: "Juur",
+      email: donor,
+    });
+    await f.terms.check();
+    await g.donate.click();
+    await payAtBank(page, "abandon");
+
+    await page.waitForURL((url) => url.pathname === "/kingi");
+    await expect(f.firstName).toHaveValue("Jaan");
+    await expect(f.terms).not.toBeChecked();
+    // Its first step too, by the form's Back: the browser's goes to the bank
+    await f.back.click();
+    await f.back.click();
+    await expect(g.recipientName).toHaveValue("Mari");
+    expect(await emailsTo(donor)).toHaveLength(0);
+  });
+
   test("keeps what's typed on Back after Skip to content", async ({ page }) => {
     await page.goto("/kingi");
     const skip = page.getByRole("link", { name: "Liigu sisu juurde" });

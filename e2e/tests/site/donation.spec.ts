@@ -188,7 +188,7 @@ test.describe("one-off donation", () => {
     ).toBeVisible();
   });
 
-  test("left unpaid at the bank isn't thanked for or confirmed", async ({
+  test("left unpaid at the bank goes back to its form, unconfirmed", async ({
     page,
   }) => {
     const email = uniqueEmail();
@@ -203,11 +203,11 @@ test.describe("one-off donation", () => {
     await f.donate.click();
     await payAtBank(page, "abandon");
 
-    // The thank-you page sends a donation it can't confirm to the front page.
-    await page.waitForURL((url) => url.pathname === "/");
-    await expect(
-      page.getByRole("heading", { name: TEXT.heroTitle }),
-    ).toBeVisible();
+    // The thank-you page sends a donation it can't confirm back to its
+    // form, as it was left, but for the terms.
+    await page.waitForURL((url) => url.pathname === "/anneta");
+    await expect(f.firstName).toHaveValue("Pille");
+    await expect(f.terms).not.toBeChecked();
     // The confirmation goes out with the notification, before the redirect.
     expect(await emailsTo(email)).toHaveLength(0);
   });

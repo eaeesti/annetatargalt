@@ -54,12 +54,21 @@ import {
   splitByPercent,
   validatePhone,
   type GiftChooser,
-  type GiftDelivery,
   type GiftOptions,
   type GiftView,
   type GiftWrapper,
 } from "@/utils/gift";
+import { keptCauseKeys } from "@/utils/donation-draft";
+import {
+  giftDraftJson,
+  loadGiftDraft,
+  parseGiftDraft,
+  saveGiftDraft,
+  type GiftDraft,
+  type GiftState,
+} from "@/utils/gift-draft";
 import { LANGUAGES, localeOf, type Locale } from "@/utils/locale";
+import { rememberPaymentPage } from "@/utils/payment-return";
 import { formatAmount, withCurrency } from "@/utils/money";
 import { classes } from "@/utils/react";
 import {
@@ -83,23 +92,8 @@ interface GiftFormProps {
   global: StrapiGlobal;
   /** The gift form's section in each language it has, for the preview */
   sections: Partial<Record<Locale, StrapiDonationSection>>;
-}
-
-interface GiftState {
-  recipientName: string;
-  senderName: string;
-  delivery: GiftDelivery;
-  recipientEmail: string;
-  recipientPhone: string;
-  message: string;
-  /** The language the recipient gets it in */
-  locale: Locale;
-  sendNow: boolean;
-  /** "2026-12-24", in Estonian time */
-  sendDate: string;
-  sendHour: number;
-  wrapper: string;
-  chooser: GiftChooser;
+  /** Whether it keeps a draft, and picks it up again: in the browser */
+  keepsDraft: boolean;
 }
 
 /** The hours an email can be set to arrive at. */
@@ -273,6 +267,7 @@ export default function GiftForm({
   texts,
   global,
   sections,
+  keepsDraft,
 }: GiftFormProps) {
   const router = useRouter();
   const locale = localeOf(global);
@@ -310,40 +305,62 @@ export default function GiftForm({
   const minimum = settings?.minimum ?? 0;
   const chooseDays = settings?.chooseDays ?? 0;
 
-  const [gift, setGift] = useState<GiftState>(() => ({
-    recipientName: "",
-    senderName: "",
-    delivery: "email",
-    recipientEmail: "",
-    recipientPhone: "",
-    message: "",
-    locale,
-    sendNow: true,
-    sendDate: firstDay(scheduleDays),
-    sendHour: 9,
-    wrapper: "red-dots",
-    chooser: "donor",
-  }));
-  const [donation, setDonation] = useState(() => ({
-    amount: amountOptions[1]?.value ?? amountOptions[0]?.value ?? minimum,
-    proportions: Proportions.fromStrapiDataNoneChosen(choices.data),
-    firstName: "",
-    lastName: "",
-    email: "",
-    idCode: "",
-    companyDonation: false,
-    companyName: "",
-    companyCode: "",
-    paymentMethod: "paymentInitiation",
-    // Asked, not assumed
-    newsletter: false,
-    acceptTerms: false,
-  }));
-  // Where a gift the recipient chooses for goes if they don't: the
-  // donor's own split, once they change the site's.
-  const [ownFallback, setOwnFallback] = useState(false);
+  // The form as the visitor left it in this tab, or afresh
+  const { toKept, fromKept } = keptCauseKeys(causes.data);
+  const [initial] = useState(() => {
+    const fresh: GiftDraft = {
+      stage: 0,
+      gift: {
+        recipientName: "",
+        senderName: "",
+        delivery: "email",
+        recipientEmail: "",
+        recipientPhone: "",
+        message: "",
+        locale,
+        sendNow: true,
+        sendDate: firstDay(scheduleDays),
+        sendHour: 9,
+        wrapper: "red-dots",
+        chooser: "donor",
+      },
+      donation: {
+        amount: amountOptions[1]?.value ?? amountOptions[0]?.value ?? minimum,
+        proportions: Proportions.fromStrapiDataNoneChosen(choices.data),
+        firstName: "",
+        lastName: "",
+        email: "",
+        idCode: "",
+        companyDonation: false,
+        companyName: "",
+        companyCode: "",
+        paymentMethod: "paymentInitiation",
+        // Asked, not assumed
+        newsletter: false,
+        acceptTerms: false,
+      },
+      // Where a gift the recipient chooses for goes if they don't: the
+      // donor's own split, once they change the site's.
+      ownFallback: false,
+    };
+    const draft = keepsDraft
+      ? parseGiftDraft(loadGiftDraft(), toKept(fresh.donation.proportions))
+      : null;
+    return draft
+      ? {
+          ...draft,
+          donation: {
+            ...draft.donation,
+            proportions: fromKept(draft.donation.proportions),
+          },
+        }
+      : fresh;
+  });
+  const [gift, setGift] = useState(initial.gift);
+  const [donation, setDonation] = useState(initial.donation);
+  const [ownFallback, setOwnFallback] = useState(initial.ownFallback);
   const [validity, setValidity] = useState<Record<string, boolean>>({});
-  const [stage, setStage] = useState(0);
+  const [stage, setStage] = useState(initial.stage);
   // Paying is asked for once: a second click, before the page has drawn
   // the first, finds it under way.
   const [submitting, setSubmitting] = useState(false);
@@ -358,6 +375,21 @@ export default function GiftForm({
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
+  // Kept as the visitor goes, but only once they change something
+  const keptDraft = useRef<string | null>(null);
+  const draftJson = giftDraftJson({
+    stage,
+    gift,
+    donation: { ...donation, proportions: toKept(donation.proportions) },
+    ownFallback,
+  });
+  useEffect(() => {
+    if (!keepsDraft) return;
+    if (keptDraft.current !== null && draftJson !== keptDraft.current) {
+      saveGiftDraft(draftJson);
+    }
+    keptDraft.current = draftJson;
+  }, [keepsDraft, draftJson]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalData, setModalData] = useState<ModalData>({});
@@ -665,7 +697,12 @@ export default function GiftForm({
       return;
     }
     const data = await readStrapiJson<{ redirectURL?: string }>(response);
-    if (data.redirectURL) router.push(data.redirectURL);
+    if (data.redirectURL) {
+      // the draft stays until the thank-you page, in case the payment
+      // doesn't go through
+      rememberPaymentPage();
+      router.push(data.redirectURL);
+    }
   };
 
   const formId = useId();
