@@ -53,12 +53,13 @@ export function markPaymentUnconfirmed(path: string) {
   keepInTab(UNCONFIRMED_KEY, path);
 }
 
-/** Whether this page's form is one whose payment came back unconfirmed */
-export function paymentUnconfirmedHere() {
-  return (
-    readFromTab(UNCONFIRMED_KEY) ===
-    window.location.pathname + window.location.search
-  );
+/**
+ * Whether the form at pathname is one whose payment came back unconfirmed:
+ * by the page's path, as the router has it, since the address bar only
+ * changes once the page it went to has been drawn.
+ */
+export function paymentUnconfirmedAt(pathname: string) {
+  return readFromTab(UNCONFIRMED_KEY)?.split("?")[0] === pathname;
 }
 
 /** Forgets it, once the form has said so */
