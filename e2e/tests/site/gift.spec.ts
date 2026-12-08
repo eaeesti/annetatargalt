@@ -558,6 +558,22 @@ test.describe("a gift, every other way", () => {
     expect(await emailsTo(donor)).toHaveLength(0);
   });
 
+  test("reloaded on a step, stays on it, and Back and Forward still work", async ({
+    page,
+  }) => {
+    await page.goto("/kingi");
+    const g = giftForm(page);
+    await giftByEmail(page, uniqueEmail("friend"));
+    await g.next.click();
+    await expect(form(page).otherAmount).toBeVisible();
+    await page.reload();
+    await expect(form(page).otherAmount).toBeVisible();
+    await page.goBack();
+    await expect(g.recipientName).toHaveValue("Mari");
+    await page.goForward();
+    await expect(form(page).otherAmount).toBeVisible();
+  });
+
   test("keeps what's typed on Back after Skip to content", async ({ page }) => {
     await page.goto("/kingi");
     const skip = page.getByRole("link", { name: "Liigu sisu juurde" });

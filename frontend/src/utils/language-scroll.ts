@@ -1,4 +1,5 @@
 import { isRecord } from "./object";
+import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
 
 // Switching language loads the other language's page from scratch, which
 // starts at the top. These keep the visitor about as far down it as they were:
@@ -54,22 +55,14 @@ export function keepScrollFor(href: string): void {
     share: height > 0 ? Math.min(1, window.scrollY / height) : 0,
     at: Date.now(),
   };
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(kept));
-  } catch {
-    // the new page starts at the top
-  }
+  // without the tab's storage, the new page starts at the top
+  keepInTab(KEY, JSON.stringify(kept));
 }
 
 /** Scrolls as far down as the page in the other language was, if it was. */
 export function restoreKeptScroll(): void {
-  let stored: string | null;
-  try {
-    stored = sessionStorage.getItem(KEY);
-    sessionStorage.removeItem(KEY);
-  } catch {
-    return;
-  }
+  const stored = readFromTab(KEY);
+  forgetInTab(KEY);
   const share = keptShare(stored, window.location.pathname, Date.now());
   if (share === null) return;
 

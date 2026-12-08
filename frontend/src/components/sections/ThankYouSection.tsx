@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { track } from "@/utils/analytics";
 import { fetcher } from "@/utils/react";
 import Markdown from "../elements/Markdown";
@@ -20,6 +20,7 @@ import { localeOf, pagePath } from "@/utils/locale";
 import { clearDonationDraft } from "@/utils/donation-draft";
 import { clearGiftDraft } from "@/utils/gift-draft";
 import { forgetPaymentPage, takePaymentPage } from "@/utils/payment-return";
+import { keepInTab, readFromTab } from "@/utils/tab-storage";
 
 interface DecodedDonation {
   id: number;
@@ -50,17 +51,24 @@ const COUNTED_DONATION_KEY = "countedDonation";
  * Whether this tab is yet to count the donation as paid, which it then has:
  * a refresh of the thank-you page isn't another donation.
  */
-function notCountedYet(donationId: number): boolean {
-  try {
-    if (sessionStorage.getItem(COUNTED_DONATION_KEY) === String(donationId)) {
-      return false;
-    }
-    sessionStorage.setItem(COUNTED_DONATION_KEY, String(donationId));
-  } catch {
-    // without the tab's storage, a refresh counts it again
-  }
+function notCountedYet(donationId: number) {
+  // without the tab's storage, a refresh counts it again
+  if (readFromTab(COUNTED_DONATION_KEY) === String(donationId)) return false;
+  keepInTab(COUNTED_DONATION_KEY, String(donationId));
   return true;
 }
+
+/** What /api/decode answers: the donation, or why there's none */
+interface Decoded {
+  donation?: DecodedDonation;
+  error?: { details?: { paymentStatus?: unknown } };
+}
+
+/**
+ * The bank's statuses for a payment that won't go through. Any other one
+ * (PENDING, say) may still be paid, and paying again would pay twice.
+ */
+const NOT_GOING_THROUGH: unknown[] = ["ABANDONED", "VOIDED"];
 
 export default function ThankYouSection({
   title,
@@ -83,27 +91,33 @@ export default function ThankYouSection({
     : null;
 
   // A token that doesn't decode gets Strapi's error body, with no donation.
-  const { data: decoded, isLoading } = useSWR<{ donation?: DecodedDonation }>(
-    decodeURL,
-    fetcher,
-  );
+  const { data: decoded, isLoading } = useSWR<Decoded>(decodeURL, fetcher);
 
-  // Not paid, as when it was cancelled at the bank: back to the form it was
-  // made with, where its draft is, or else to the front page
+  // Not paid: back to the form it was made with, where its draft is, if it
+  // was cancelled at the bank; else to the front page. Once: a second run
+  // (a retry, React's checks in development) would find the form forgotten.
+  const left = useRef(false);
   useEffect(() => {
-    if (!isLoading && !decoded?.donation) {
-      const from = takePaymentPage();
-      if (from) track("payment:not-paid", { form: from.form });
-      router.replace(from?.path ?? pagePath("/", locale));
+    if (isLoading || decoded?.donation || left.current) return;
+    left.current = true;
+    const from = takePaymentPage();
+    const cancelled = NOT_GOING_THROUGH.includes(
+      decoded?.error?.details?.paymentStatus,
+    );
+    if (from && cancelled) {
+      track("payment:not-paid", { form: from.form });
+      router.replace(from.path);
+    } else {
+      router.replace(pagePath("/", locale));
     }
   }, [isLoading, decoded, router, locale]);
 
-  // Only a paid donation decodes: the forms' drafts are done with, and the
+  // Only a paid donation decodes: its form's draft is done with, and the
   // donation is counted (one-off ones, from either donation form).
   useEffect(() => {
     if (!decoded?.donation) return;
-    clearDonationDraft();
-    clearGiftDraft();
+    if (decoded.donation.gift) clearGiftDraft();
+    else clearDonationDraft();
     forgetPaymentPage();
     if (notCountedYet(decoded.donation.id)) {
       track("donation:paid", {

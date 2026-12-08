@@ -182,15 +182,7 @@ export interface StrapiQuestion {
 
 export interface StrapiSocialMediaLink {
   id: number;
-  type:
-    | "facebook"
-    | "instagram"
-    | "twitter"
-    | "youtube"
-    | "tiktok"
-    | "github"
-    | "linkedin"
-    | null;
+  type: "facebook" | "instagram" | "twitter" | "youtube" | "tiktok" | "github" | "linkedin" | null;
   href: string | null;
 }
 
@@ -741,6 +733,8 @@ export interface StrapiEmailConfig {
   confirmationSubject: string | null;
   confirmationText: string | null;
   confirmationHtml: string | null;
+  taxNoteText: string | null;
+  companyTaxNoteText: string | null;
   confirmationReplyTo: string | null;
   contactFormSubmissionText: string | null;
   contactFormSubmissionHtml: string | null;

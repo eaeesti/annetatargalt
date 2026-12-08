@@ -16,7 +16,7 @@ const FORMS: PaymentForm[] = ["donation", "gift", "foreign-donation"];
 export const isOwnPath = (path: string) => /^\/(?![/\\])/.test(path);
 
 /** Keeps the page the visitor is on as the one a payment was made from. */
-export function rememberPaymentPage(form: PaymentForm): void {
+export function rememberPaymentPage(form: PaymentForm) {
   keepInTab(
     PAYMENT_PAGE_KEY,
     JSON.stringify({
@@ -30,7 +30,7 @@ export function rememberPaymentPage(form: PaymentForm): void {
  * The page the last payment was made from, and its form, which are then
  * forgotten.
  */
-export function takePaymentPage(): { path: string; form: PaymentForm } | null {
+export function takePaymentPage() {
   const json = readFromTab(PAYMENT_PAGE_KEY);
   forgetInTab(PAYMENT_PAGE_KEY);
   let kept: unknown;
@@ -45,6 +45,6 @@ export function takePaymentPage(): { path: string; form: PaymentForm } | null {
 }
 
 /** Forgets the page, once its payment is made. */
-export function forgetPaymentPage(): void {
+export function forgetPaymentPage() {
   forgetInTab(PAYMENT_PAGE_KEY);
 }

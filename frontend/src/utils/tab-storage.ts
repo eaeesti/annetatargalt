@@ -2,7 +2,7 @@
 // closing the tab forgets it. The tab's storage can be switched off or full;
 // then nothing is kept, and the site works as it would without it.
 
-export function readFromTab(key: string): string | null {
+export function readFromTab(key: string) {
   try {
     return sessionStorage.getItem(key);
   } catch {
@@ -10,7 +10,7 @@ export function readFromTab(key: string): string | null {
   }
 }
 
-export function keepInTab(key: string, value: string): void {
+export function keepInTab(key: string, value: string) {
   try {
     sessionStorage.setItem(key, value);
   } catch {
@@ -18,7 +18,7 @@ export function keepInTab(key: string, value: string): void {
   }
 }
 
-export function forgetInTab(key: string): void {
+export function forgetInTab(key: string) {
   try {
     sessionStorage.removeItem(key);
   } catch {

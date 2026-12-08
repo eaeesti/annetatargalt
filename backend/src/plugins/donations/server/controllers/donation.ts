@@ -329,8 +329,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       return ctx.badRequest("Invalid payment token");
     }
 
+    // The thank-you page goes back to the form only for a payment that
+    // won't go through, not one still on its way (PENDING), which paying
+    // again would pay twice
     if (decoded.paymentStatus !== "PAID") {
-      return ctx.badRequest("Payment not paid");
+      return ctx.badRequest("Payment not paid", {
+        paymentStatus: decoded.paymentStatus,
+      });
     }
 
     if (!decoded.merchant_reference) {

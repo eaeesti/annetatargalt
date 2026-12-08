@@ -1,5 +1,9 @@
 import { isRecord } from "./object";
-import { keptShares, restoreShares } from "./donation-draft";
+import {
+  keptShares,
+  restoreDonorFields,
+  restoreShares,
+} from "./donation-draft";
 import { LOCALES, type Locale } from "./locale";
 import type Proportions from "./proportions";
 import { forgetInTab, keepInTab, readFromTab } from "./tab-storage";
@@ -107,59 +111,13 @@ function restoreGift(kept: unknown): GiftState | null {
   };
 }
 
-/** The kept donation other than its split, or null if any of it is off. */
-function restoreDonation(
-  kept: Record<string, unknown>,
-): Omit<GiftDonationState, "proportions" | "acceptTerms"> | null {
-  const {
-    amount,
-    firstName,
-    lastName,
-    email,
-    idCode,
-    companyDonation,
-    companyName,
-    companyCode,
-    paymentMethod,
-    newsletter,
-  } = kept;
-  if (
-    typeof amount !== "number" ||
-    !(amount > 0) ||
-    typeof firstName !== "string" ||
-    typeof lastName !== "string" ||
-    typeof email !== "string" ||
-    typeof idCode !== "string" ||
-    typeof companyName !== "string" ||
-    typeof companyCode !== "string" ||
-    typeof companyDonation !== "boolean" ||
-    (paymentMethod !== "paymentInitiation" &&
-      paymentMethod !== "cardPayments") ||
-    typeof newsletter !== "boolean"
-  ) {
-    return null;
-  }
-  return {
-    amount,
-    firstName,
-    lastName,
-    email,
-    idCode,
-    companyDonation,
-    companyName,
-    companyCode,
-    paymentMethod,
-    newsletter,
-  };
-}
-
 /** The draft as it's kept. */
 export function giftDraftJson({
   stage,
   gift,
   donation,
   ownFallback,
-}: GiftDraft): string {
+}: GiftDraft) {
   return JSON.stringify({
     stage,
     gift,
@@ -178,10 +136,7 @@ export function giftDraftJson({
  * there's none or it doesn't fit. `proportions` is the form's split before
  * any choices.
  */
-export function parseGiftDraft(
-  json: string | null,
-  proportions: Proportions,
-): GiftDraft | null {
+export function parseGiftDraft(json: string | null, proportions: Proportions) {
   let draft: unknown;
   try {
     draft = JSON.parse(json ?? "null");
@@ -192,7 +147,7 @@ export function parseGiftDraft(
 
   const { stage, ownFallback } = draft;
   const gift = restoreGift(draft.gift);
-  const fields = restoreDonation(draft.donation);
+  const fields = restoreDonorFields(draft.donation);
   if (
     !Number.isInteger(stage) ||
     typeof stage !== "number" ||
@@ -219,15 +174,15 @@ export function parseGiftDraft(
   };
 }
 
-export function loadGiftDraft(): string | null {
+export function loadGiftDraft() {
   return readFromTab(DRAFT_KEY);
 }
 
-export function saveGiftDraft(json: string): void {
+export function saveGiftDraft(json: string) {
   keepInTab(DRAFT_KEY, json);
 }
 
 /** Forgets the draft, once its gift is paid. */
-export function clearGiftDraft(): void {
+export function clearGiftDraft() {
   forgetInTab(DRAFT_KEY);
 }

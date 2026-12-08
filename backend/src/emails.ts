@@ -13,7 +13,7 @@ import type { UnsubscribeKind } from "./utils/email-preferences";
 import { DEFAULT_LOCALE, type Locale } from "./utils/locale";
 import { formatAmount, withCurrency } from "./utils/money";
 import { isRecord } from "./utils/narrow";
-import { sanitize } from "./utils/string";
+import { sanitize, textIntoParagraphs } from "./utils/string";
 
 /**
  * Something from the CMS in a language, or in Estonian when it has no version
@@ -145,7 +145,7 @@ export function taxNote(
   ).trim();
   return {
     taxNote: note ? `${note}\n\n` : "",
-    taxNoteHtml: note ? `<p>${sanitize(note)}</p>\n\n` : "",
+    taxNoteHtml: note ? `${textIntoParagraphs(sanitize(note))}\n\n` : "",
   };
 }
 

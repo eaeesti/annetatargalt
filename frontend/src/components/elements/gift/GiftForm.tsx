@@ -5,6 +5,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -77,7 +78,13 @@ import {
   readStrapiJson,
 } from "@/utils/strapi";
 import { isRecord } from "@/utils/object";
-import { format, listedLabel, withoutNote } from "@/utils/string";
+import {
+  format,
+  listedLabel,
+  validateEmail,
+  validatePrice,
+  withoutNote,
+} from "@/utils/string";
 import { track } from "@/utils/analytics";
 import { uiText, wrapperName } from "@/utils/ui-text";
 import type {
@@ -306,7 +313,10 @@ export default function GiftForm({
   const chooseDays = settings?.chooseDays ?? 0;
 
   // The form as the visitor left it in this tab, or afresh
-  const { toKept, fromKept } = keptCauseKeys(causes.data);
+  const { toKept, fromKept } = useMemo(
+    () => keptCauseKeys(activeCauses(section).data),
+    [section],
+  );
   const [initial] = useState(() => {
     const fresh: GiftDraft = {
       stage: 0,
@@ -359,7 +369,12 @@ export default function GiftForm({
   const [gift, setGift] = useState(initial.gift);
   const [donation, setDonation] = useState(initial.donation);
   const [ownFallback, setOwnFallback] = useState(initial.ownFallback);
-  const [validity, setValidity] = useState<Record<string, boolean>>({});
+  // Of the fields a draft reopened at a later step doesn't show: what they
+  // say of themselves once they're shown
+  const [validity, setValidity] = useState<Record<string, boolean>>(() => ({
+    recipientEmail: validateEmail(initial.gift.recipientEmail),
+    amount: validatePrice(String(initial.donation.amount)),
+  }));
   const [stage, setStage] = useState(initial.stage);
   // Paying is asked for once: a second click, before the page has drawn
   // the first, finds it under way.
@@ -379,13 +394,13 @@ export default function GiftForm({
   // first change is the form started, once each time it's opened
   const keptDraft = useRef<string | null>(null);
   const started = useRef(false);
-  const draftJson = giftDraftJson({
-    stage,
-    gift,
-    donation: { ...donation, proportions: toKept(donation.proportions) },
-    ownFallback,
-  });
   useEffect(() => {
+    const draftJson = giftDraftJson({
+      stage,
+      gift,
+      donation: { ...donation, proportions: toKept(donation.proportions) },
+      ownFallback,
+    });
     if (keptDraft.current !== null && draftJson !== keptDraft.current) {
       if (keepsDraft) saveGiftDraft(draftJson);
       if (!started.current) {
@@ -394,7 +409,7 @@ export default function GiftForm({
       }
     }
     keptDraft.current = draftJson;
-  }, [keepsDraft, draftJson]);
+  }, [keepsDraft, stage, gift, donation, ownFallback, toKept]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalData, setModalData] = useState<ModalData>({});
@@ -414,6 +429,11 @@ export default function GiftForm({
     MESSAGE_MAX_LENGTH[gift.delivery];
   const whenValid =
     sendNow || canArrive(gift.delivery, gift.sendDate, gift.sendHour, limits);
+  // A paper the site still has: a draft's may since have gone
+  const paperOffered =
+    gift.delivery !== "email" ||
+    !options ||
+    options.wrappers.some(({ id }) => id === gift.wrapper);
 
   const stageValidity = [
     Boolean(gift.recipientName.trim()) &&
@@ -422,7 +442,8 @@ export default function GiftForm({
         ? Boolean(validity.recipientEmail)
         : validatePhone(gift.recipientPhone)) &&
       gift.message.length <= messageMax &&
-      whenValid,
+      whenValid &&
+      paperOffered,
     Boolean(validity.amount) &&
       donation.amount >= minimum &&
       (!donorSplit || donation.proportions.chosenKeys().length > 0),
@@ -444,6 +465,7 @@ export default function GiftForm({
         : [!validatePhone(gift.recipientPhone), texts.recipientPhoneText],
       [gift.message.length > messageMax, texts.messageText],
       [!whenValid, gift.delivery === "call" ? texts.whenText : texts.dateText],
+      [!paperOffered, texts.wrapperText],
     ],
     [[!validity.amount || donation.amount < minimum, section.amountText]],
     [
@@ -466,14 +488,21 @@ export default function GiftForm({
   useEffect(() => {
     validSteps.current = stageValidity;
   });
-  // Reloaded on a step's entry, the form starts again at the first step, so
-  // the entry becomes the first's: the form's Back from the next one would
-  // otherwise land on it and go forward.
+  // Reloaded on a step's entry, the form starts again at the step its draft
+  // was at (the first, without one), so the entry becomes that step's: the
+  // form's Back from the next one would otherwise land on it and go forward.
+  // (The form made while React hydrates the page has no draft: one made
+  // anew with it puts its step back.)
   useEffect(() => {
-    if (stepOf(window.history.state) > 0) {
-      window.history.replaceState({ giftStep: 0 }, "");
+    const state: unknown = window.history.state;
+    if (
+      isRecord(state) &&
+      typeof state.giftStep === "number" &&
+      state.giftStep !== initial.stage
+    ) {
+      window.history.replaceState({ giftStep: initial.stage }, "");
     }
-  }, []);
+  }, [initial.stage]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const state: unknown = event.state;
@@ -646,13 +675,12 @@ export default function GiftForm({
 
   const donate = async () => {
     if (submittingRef.current) return;
-    // A time picked on the first step may have passed while the rest was
-    // filled in: back to it, where it says so.
-    if (
-      !sendNow &&
-      !canArrive(gift.delivery, gift.sendDate, gift.sendHour, limits)
-    ) {
-      toStep(0);
+    // A step before this one that no longer holds, as a time picked on the
+    // first that has passed while the rest was filled in, or a draft's paper
+    // or amount the site no longer takes: back to it, where it says so.
+    const open = stageValidity.findIndex((valid) => !valid);
+    if (open !== -1 && open < stage) {
+      toStep(open);
       return;
     }
     submittingRef.current = true;
@@ -717,6 +745,8 @@ export default function GiftForm({
       // doesn't go through
       rememberPaymentPage("gift");
       router.push(data.redirectURL);
+    } else {
+      showError("server", "");
     }
   };
 
