@@ -6,6 +6,7 @@ import Markdown from "../Markdown";
 import Confetti from "./Confetti";
 import GiftBox, { POP_MS, SHAKE_MS } from "./GiftBox";
 import type { GiftView } from "@/utils/gift";
+import { track } from "@/utils/analytics";
 import type { StrapiGiftForm } from "@/types/generated/strapi";
 
 /** In a preview, a place for what's not typed yet. */
@@ -136,7 +137,10 @@ export default function GiftPage({
             type="primary"
             size={preview ? "md" : "lg"}
             buttonType="button"
-            onClick={() => setOpened(true)}
+            onClick={() => {
+              if (!preview) track("gift:opened", { chooser: gift.chooser });
+              setOpened(true);
+            }}
             disabled={opened}
             text={texts.openButtonText}
           />

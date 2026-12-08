@@ -72,6 +72,8 @@ export interface Events {
     payment_method?: "bank" | "card";
     company: boolean;
     dedication: boolean;
+    /** The newsletter asked for, where the form offers it */
+    newsletter: boolean;
     /** Opened from a link that chose the type or an organization */
     from_link: boolean;
   };
@@ -83,9 +85,25 @@ export interface Events {
    * are what Umami's revenue report reads; revenue is all of it, support for
    * the platform included.
    */
-  "donation:paid": { revenue: number; currency: "EUR" };
+  "donation:paid": {
+    revenue: number;
+    currency: "EUR";
+    /** A gift's donation, from the gift form */
+    gift: boolean;
+  };
+  /**
+   * Back from the bank unpaid, as when it was cancelled there, to the form
+   * it was made with
+   */
+  "payment:not-paid": { form: PaymentForm };
 
   // The gift form, and the page its recipient opens it on
+  /** The visitor's first change to it, once each time it's opened */
+  "gift-form:started": undefined;
+  /** A step after the first: the donation, then the donor's details */
+  "gift-form:step-opened": { step: "donation" | "details" };
+  /** The preview, opened over the form on a narrow screen */
+  "gift-preview:opened": undefined;
   "gift:submitted": {
     /** All of it, support for the platform included */
     amount: number;
@@ -98,8 +116,16 @@ export interface Events {
     wrapper?: string;
     /** Where it goes if the recipient doesn't choose: the donor's own split */
     own_fallback: boolean;
+    /** One of the amounts the form offers, not one typed in */
+    amount_preset: boolean;
+    payment_method: "bank" | "card";
+    company: boolean;
+    /** The newsletter asked for, where the form offers it */
+    newsletter: boolean;
   };
   "gift:failed": { reason: FailureReason };
+  /** Opened by its recipient: who chooses where it goes */
+  "gift:opened": { chooser: "donor" | "recipient" };
   /** The recipient's choice of where it goes: how many causes */
   "gift:chosen": { causes: number };
 
@@ -118,6 +144,9 @@ export interface Events {
     network: "facebook" | "twitter" | "bluesky" | "threads" | "linkedin";
   };
 }
+
+/** The forms that go on to the bank */
+export type PaymentForm = "donation" | "gift" | "foreign-donation";
 
 /** "network" when no answer came, "server" when the answer was an error */
 type FailureReason = "network" | "server";

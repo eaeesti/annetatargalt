@@ -375,8 +375,10 @@ export default function GiftForm({
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
-  // Kept as the visitor goes, but only once they change something
+  // Kept as the visitor goes, but only once they change something: their
+  // first change is the form started, once each time it's opened
   const keptDraft = useRef<string | null>(null);
+  const started = useRef(false);
   const draftJson = giftDraftJson({
     stage,
     gift,
@@ -384,9 +386,12 @@ export default function GiftForm({
     ownFallback,
   });
   useEffect(() => {
-    if (!keepsDraft) return;
     if (keptDraft.current !== null && draftJson !== keptDraft.current) {
-      saveGiftDraft(draftJson);
+      if (keepsDraft) saveGiftDraft(draftJson);
+      if (!started.current) {
+        started.current = true;
+        track("gift-form:started");
+      }
     }
     keptDraft.current = draftJson;
   }, [keepsDraft, draftJson]);
@@ -485,6 +490,9 @@ export default function GiftForm({
   }, []);
   const toStep = (step: number) => {
     if (step > stage) {
+      track("gift-form:step-opened", {
+        step: step === 1 ? "donation" : "details",
+      });
       window.history.pushState({ giftStep: step }, "");
       setStage(step);
     } else if (step < stage && stepOf(window.history.state) === stage) {
@@ -656,6 +664,13 @@ export default function GiftForm({
       scheduled: !sendNow,
       wrapper: gift.delivery === "email" ? gift.wrapper : undefined,
       own_fallback: chooser === "recipient" && ownFallback,
+      amount_preset: amountOptions.some(
+        ({ value }) => value === donation.amount,
+      ),
+      payment_method:
+        donation.paymentMethod === "cardPayments" ? "card" : "bank",
+      company: donation.companyDonation,
+      newsletter: Boolean(section.newsletterText) && donation.newsletter,
     });
     const showError = (reason: "network" | "server", description: string) => {
       submittingRef.current = false;
@@ -700,7 +715,7 @@ export default function GiftForm({
     if (data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
-      rememberPaymentPage();
+      rememberPaymentPage("gift");
       router.push(data.redirectURL);
     }
   };
@@ -1172,7 +1187,10 @@ export default function GiftForm({
             {/* On a narrow screen, where the preview isn't beside the form */}
             <button
               type="button"
-              onClick={() => setPreviewOpen(true)}
+              onClick={() => {
+                track("gift-preview:opened");
+                setPreviewOpen(true);
+              }}
               aria-label={texts.previewTitle ? undefined : ui.emailPreview}
               className="mt-0.5 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-primary-700 ring-1 ring-slate-300 hover:bg-primary-50 lg:hidden"
             >

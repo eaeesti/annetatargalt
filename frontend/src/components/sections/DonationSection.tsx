@@ -439,7 +439,7 @@ function DonationForm({
     if (data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
-      rememberPaymentPage();
+      rememberPaymentPage("donation");
       router.push(data.redirectURL);
     } else {
       // monthly: the donation is saved and the donor gets the standing
@@ -467,6 +467,7 @@ function DonationForm({
         : undefined,
       company: donation.companyDonation,
       dedication: onetime && donation.dedicateDonation,
+      newsletter: Boolean(props.newsletterText) && donation.newsletter,
       from_link: fromLink,
     });
   }
@@ -749,6 +750,7 @@ function DonationForm({
                   type="text"
                   size="link"
                   href={props.giftFormPath}
+                  analyticsId="donation-form-gift-link"
                   arrow={true}
                   className="text-sm text-primary-700"
                 >

@@ -92,7 +92,9 @@ export default function ThankYouSection({
   // made with, where its draft is, or else to the front page
   useEffect(() => {
     if (!isLoading && !decoded?.donation) {
-      router.replace(takePaymentPage() ?? pagePath("/", locale));
+      const from = takePaymentPage();
+      if (from) track("payment:not-paid", { form: from.form });
+      router.replace(from?.path ?? pagePath("/", locale));
     }
   }, [isLoading, decoded, router, locale]);
 
@@ -107,6 +109,7 @@ export default function ThankYouSection({
       track("donation:paid", {
         revenue: decoded.donation.amount / 100,
         currency: "EUR",
+        gift: Boolean(decoded.donation.gift),
       });
     }
   }, [decoded]);
