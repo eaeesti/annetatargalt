@@ -17,10 +17,12 @@ export default function ErrorScreen({
   // An error in the browser's rendering, which React catches before the
   // browser would report it. One from the server's has a digest instead of
   // its message, and the server has reported it (instrumentation.ts).
+  // Without a DSN in the build, the reporting code isn't in it at all.
   useEffect(() => {
-    if (error.digest) return;
-    void import("@sentry/nextjs").then((Sentry) =>
-      Sentry.captureException(error),
+    const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+    if (!dsn || error.digest) return;
+    void import("@/utils/browser-error-reporting").then(
+      ({ reportBrowserError }) => reportBrowserError(dsn, error),
     );
   }, [error]);
 

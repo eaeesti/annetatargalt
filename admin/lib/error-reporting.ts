@@ -1,74 +1,17 @@
-import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { scrubBreadcrumb, scrubEvent } from "./error-scrubbing";
 
 /*
  * The admin panel's server errors go to Bugsink (or any Sentry-compatible
  * service) when SENTRY_DSN is set, and nowhere without it
- * (instrumentation.ts). What's sent is scrubbed first: no request bodies,
- * cookies or headers, no query strings, and no addresses, ID codes, IBANs or
- * tokens in any text. The panel shows donors' details, so this matters here
- * most. The same as the site's and the backend's scrubbing
- * (src/utils/error-reporting.ts in each), which have the tests.
+ * (instrumentation.ts). What may be sent, and what never is, is in
+ * error-scrubbing.ts: the panel shows donors' details, so this matters here
+ * most.
  */
-
-/** What may name or identify a donor, and what it becomes */
-const REDACTIONS: Array<[RegExp, string]> = [
-  [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token]"],
-  [/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]"],
-  [/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, "[iban]"],
-  [/\b[1-6]\d{10}\b/g, "[id code]"],
-  // A query string or fragment, wherever an address is written out
-  [/[?#][\w.~%-]+=[^\s"'<>]*/g, ""],
-];
-
-export function redact(text: string) {
-  return REDACTIONS.reduce(
-    (scrubbed, [pattern, replacement]) =>
-      scrubbed.replace(pattern, replacement),
-    text,
-  );
-}
-
-/** Every string in it, at any depth, redacted where it is */
-function redactAll(node: unknown, seen = new WeakSet<object>()) {
-  if (typeof node !== "object" || node === null || seen.has(node)) return;
-  seen.add(node);
-  if (Array.isArray(node)) {
-    node.forEach((value, i) => {
-      if (typeof value === "string") node[i] = redact(value);
-      else redactAll(value, seen);
-    });
-  } else if (isRecord(node)) {
-    for (const [key, value] of Object.entries(node)) {
-      if (typeof value === "string") node[key] = redact(value);
-      else redactAll(value, seen);
-    }
-  }
-}
-
-/** An event as it may leave the server */
-export function scrubEvent<E extends ErrorEvent>(event: E) {
-  if (event.request) {
-    delete event.request.cookies;
-    delete event.request.headers;
-    delete event.request.data;
-    delete event.request.query_string;
-  }
-  delete event.user;
-  redactAll(event);
-  return event;
-}
-
-export function scrubBreadcrumb(breadcrumb: Breadcrumb) {
-  redactAll(breadcrumb);
-  return breadcrumb;
-}
 
 /**
  * The options it starts with. Nothing about the request or the user is
- * collected, scrubbed or not; errors only, with no timings.
+ * collected, cleaned or not. Errors only: with no tracing option at all,
+ * nothing is traced.
  */
 export function errorReportingOptions(dsn: string) {
   return {
@@ -81,7 +24,6 @@ export function errorReportingOptions(dsn: string) {
       httpBodies: [],
       urlQueryParams: false,
     },
-    tracesSampleRate: 0,
     ignoreErrors: [
       // Bots posting made-up server actions
       /Server Reference ID did not match/,
