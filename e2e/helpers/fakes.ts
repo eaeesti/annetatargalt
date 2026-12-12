@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { URLS } from "../stack/config.ts";
 import { isRecord } from "./narrow.ts";
-import type { Email, Order } from "../stack/fakes.ts";
+import type { Email, ErrorReport, Order } from "../stack/fakes.ts";
 
 function isEmail(value: unknown): value is Email {
   return (
@@ -20,6 +20,21 @@ function isOrder(value: unknown): value is Order {
     typeof value.id === "number" &&
     typeof value.merchantReference === "string"
   );
+}
+
+function isErrorReport(value: unknown): value is ErrorReport {
+  return (
+    isRecord(value) &&
+    typeof value.project === "string" &&
+    typeof value.envelope === "string"
+  );
+}
+
+/** What the apps have sent the fake error service, as it arrived */
+export async function errorReports(): Promise<ErrorReport[]> {
+  const response = await fetch(`${URLS.fakes}/errors`);
+  const body: unknown = await response.json();
+  return Array.isArray(body) ? body.filter(isErrorReport) : [];
 }
 
 /** An address no other test uses, so its emails are this test's own. */
