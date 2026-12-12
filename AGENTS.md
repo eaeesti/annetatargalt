@@ -33,6 +33,10 @@ What the apps send elsewhere (error reports, analytics, outgoing requests' heade
 - A change to a library's options is checked against that library's types in `node_modules`, not from memory.
 - Edit files in `backend/src` with an editor, whole and valid each time: the running dev Strapi reloads on every change, and a half-written file (a shell heredoc that ate its backslashes, say) stops it until it's restarted.
 
+## Commits
+
+A commit's subject is a short sentence that starts with a verb and completes "After this commit it will…": "Return unpaid payments to their form", not "A payment cancelled at the bank goes back to its form". Fixes from a review are one commit, "Address review" or "Fix issues found in review", with each issue a line in its body. Anything longer goes in the body. Pull request titles follow the same rule.
+
 ## TypeScript Conventions
 
 These apply to all three apps.
