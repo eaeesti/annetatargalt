@@ -73,6 +73,14 @@ export const DATABASE = {
 };
 
 /**
+ * Where an app's errors go: the fakes' error service (fakes.ts), as a DSN
+ * for its project. The apps report as they do in production, so their builds
+ * and their scrubbing are tested as they run there.
+ */
+export const errorReportingDsn = (project: "backend" | "site" | "admin") =>
+  `http://e2e@127.0.0.1:${PORTS.fakes}/errors/${{ backend: 1, site: 2, admin: 3 }[project]}`;
+
+/**
  * Everything the backend reads, set, so that nothing comes from
  * backend/.env: Strapi reads that file too, but never over a variable that's
  * already set, even to "". Google sign-in stays off, so passwords work, and
@@ -129,6 +137,7 @@ export function backendEnv(): Record<string, string> {
     EXTERNAL_RETURN_ORIGINS: "",
     // Gifts that are due go out within a second, not a minute
     GIFT_TICK_MS: "1000",
+    SENTRY_DSN: errorReportingDsn("backend"),
     STRAPI_TELEMETRY_DISABLED: "true",
     BROWSER: "none",
   };
@@ -143,6 +152,7 @@ export function siteEnv(token: string): Record<string, string> {
     PLAUSIBLE_DOMAIN: "",
     UMAMI_WEBSITE_ID: "",
     PREVIEW_SECRET: "e2e-preview-secret",
+    NEXT_PUBLIC_SENTRY_DSN: errorReportingDsn("site"),
     NEXT_TELEMETRY_DISABLED: "1",
   };
 }
@@ -154,6 +164,10 @@ export function adminEnv(): Record<string, string> {
     GOOGLE_CLIENT_ID: "",
     GOOGLE_CLIENT_SECRET: "",
     GOOGLE_WORKSPACE_DOMAIN: "",
+    SENTRY_DSN: errorReportingDsn("admin"),
+    // Built as in production, with the error service's address; with no
+    // upload token, nothing is uploaded
+    SENTRY_URL: URLS.fakes,
     NEXT_TELEMETRY_DISABLED: "1",
   };
 }

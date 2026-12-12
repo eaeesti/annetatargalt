@@ -58,6 +58,16 @@ const frameAncestors = (() => {
     .join(" ");
 })();
 
+// Errors from visitors' browsers go to the error service named by the DSN
+// (utils/error-reporting.ts), when the build has one.
+const errorReportingOrigin = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SENTRY_DSN ?? "").origin;
+  } catch {
+    return null;
+  }
+})();
+
 const scriptSrc = ["'self'", "'unsafe-inline'", isDev && "'unsafe-eval'"];
 
 const contentSecurityPolicy = [
@@ -70,8 +80,9 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   // Client components call Strapi directly (donate, donateForeign, contact,
   // stats, decode), and Umami's and Plausible's trackers, copies served from
-  // here, send their events to the backend's domain too.
-  `connect-src 'self' ${strapiOrigin}${isDev ? " ws:" : ""}`,
+  // here, send their events to the backend's domain too. Errors go to the
+  // error service, if there is one.
+  `connect-src 'self' ${strapiOrigin}${errorReportingOrigin ? ` ${errorReportingOrigin}` : ""}${isDev ? " ws:" : ""}`,
   // The cause pages embed charts, and iframe is the one tag added to the
   // sanitiser's allowlist. The sanitiser cannot police where an iframe points,
   // so this is what confines it to the chart host.
@@ -187,4 +198,29 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// With an error service (utils/error-reporting.ts), the build's source maps go
+// to it, for readable stack traces, when the build has a token for it (a
+// secret in CI): uploaded, then deleted, so no visitor gets them. Nothing of
+// the SDK's own tracing is built in. Without an error service, the build is
+// as it would be without the SDK.
+export default errorReportingOrigin
+  ? (await import("@sentry/nextjs/config")).withSentryConfig(nextConfig, {
+      sentryUrl: errorReportingOrigin,
+      // Bugsink has no organizations, and takes this name for none
+      org: "bugsinkhasnoorgs",
+      project: process.env.SENTRY_PROJECT ?? "site",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+      // No release in the browser's code: its files would change name with
+      // every commit, and returning visitors download them again
+      release: { create: false, inject: false },
+      buildTimeInstrumentation: false,
+      // Visitors download none of the SDK's tracing or debugging code
+      bundleSizeOptimizations: {
+        excludeTracing: true,
+        excludeDebugStatements: true,
+      },
+      telemetry: false,
+      silent: true,
+    })
+  : nextConfig;

@@ -2,8 +2,9 @@
 # ghcr.io/<owner>/annetatargalt-site, tagged with the commit and as "main",
 # on every push to main that changes it. The build reads the backend's public
 # content (the sitemap and the manifest are made then), with an API token
-# from the repository's secrets: a build secret, never written into the
-# image. The other build settings are public values.
+# from the repository's secrets, and uploads its source maps to the error
+# service, with that service's upload token: build secrets, never written
+# into the image. The other build settings are public values.
 # Never on pull requests, whose workflows run code from outside.
 # Actions are pinned to commit shas; the comment says which release.
 name: Site image
@@ -77,7 +78,9 @@ jobs:
             NEXT_PUBLIC_STRAPI_API_URL=https://strapi.annetatargalt.ee
             PLAUSIBLE_DOMAIN=annetatargalt.ee
             UMAMI_WEBSITE_ID=9f633760-80ac-4af4-b80a-992a83e9f7bd
+            NEXT_PUBLIC_SENTRY_DSN=https://4caa658ef5af424ea3b3c83d840597d8@errors.annetatargalt.ee/2
           secrets: |
             strapi_api_token=${{ secrets.STRAPI_API_TOKEN }}
+            sentry_auth_token=${{ secrets.SITE_SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

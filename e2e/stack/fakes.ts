@@ -8,10 +8,14 @@
  *   Montonio does, and then send the browser back to the site.
  * - Email: an SMTP server (with STARTTLS, which the backend insists on) keeps
  *   every message it gets. GET /emails lists them for the tests.
+ * - The error service (Bugsink, or any Sentry-compatible one): the apps'
+ *   DSNs point at /errors here (config.ts), which keeps every report as it
+ *   arrived. GET /errors lists them, by project.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { gunzipSync } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { simpleParser } from "mailparser";
 import { SMTPServer } from "smtp-server";
@@ -27,6 +31,12 @@ export interface Email {
   receivedAt: string;
 }
 
+/** A report to the error service, as its envelope arrived */
+export interface ErrorReport {
+  project: string;
+  envelope: string;
+}
+
 export interface Order {
   id: number;
   merchantReference: string;
@@ -39,6 +49,7 @@ export interface Order {
 }
 
 const emails: Email[] = [];
+const errorReports: ErrorReport[] = [];
 const orders: Order[] = [];
 
 function makeCertificate() {
@@ -96,11 +107,15 @@ function startSmtp() {
   smtp.listen(PORTS.smtp, "127.0.0.1");
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage): Promise<string> {
+  return (await readBytes(req)).toString("utf8");
+}
+
+function readBytes(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => resolve(body));
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
@@ -192,6 +207,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const path = url.pathname;
 
   if (req.method === "GET" && path === "/health") return json(res, 200, "ok");
+
+  // The error service. Browsers send from the site's origin.
+  const report = path.match(/^\/errors\/api\/(\d+)\/(?:envelope|store)\/$/);
+  if (req.method === "POST" && report) {
+    const bytes = await readBytes(req);
+    const envelope = (
+      req.headers["content-encoding"] === "gzip" ? gunzipSync(bytes) : bytes
+    ).toString("utf8");
+    errorReports.push({ project: report[1] ?? "", envelope });
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+    });
+    return res.end("{}");
+  }
+  if (req.method === "GET" && path === "/errors") {
+    return json(res, 200, errorReports);
+  }
 
   if (req.method === "GET" && path === "/emails") {
     const to = url.searchParams.get("to")?.toLowerCase();

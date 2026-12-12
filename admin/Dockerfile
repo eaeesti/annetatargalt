@@ -1,5 +1,8 @@
-# The admin panel's image. It holds no secrets and no settings: the server
-# side reads STRAPI_URL and the Google sign-in settings from the environment
+# syntax=docker/dockerfile:1.10
+# The admin panel's image. It holds no secrets and no settings (but the error
+# service's public address, for uploading source maps): the server
+# side reads STRAPI_URL, the Google sign-in settings and SENTRY_DSN (where its
+# errors go) from the environment
 # at runtime, and nothing is prerendered with data, so one image runs
 # anywhere. Build from this folder: docker build .
 
@@ -18,7 +21,11 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 COPY . .
 # Next copies .env files into the standalone output. There are none here
 # (.dockerignore), and none may reach the image if that ever changes.
-RUN pnpm build && rm -f .next/standalone/.env*
+# The error service's address and upload token, for the server's source maps
+# (next.config.ts); without them they aren't made.
+ARG SENTRY_URL
+RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
+    pnpm build && rm -f .next/standalone/.env*
 
 # ---
 

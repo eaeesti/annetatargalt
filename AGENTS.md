@@ -18,6 +18,25 @@ Each app has `pnpm lint` (oxlint), which enforces the `any` and `!` rules below.
 
 See [backend/AGENTS.md](backend/AGENTS.md) and [frontend/AGENTS.md](frontend/AGENTS.md) for subsystem-specific guidance. `admin/` doesn't have its own guide yet, see [admin/README.md](admin/README.md). Unlike `frontend/`, it has no `src/` folder (routes are in `app/`) and file names are kebab-case.
 
+## What Leaves Our Servers
+
+What the apps send elsewhere (error reports, analytics, outgoing requests' headers) never carries donors' names, emails, ID codes, IBANs, gift messages or payment tokens, even to a service we run ourselves, and neither do the logs.
+
+- Send fields chosen one by one, never free text cleaned with patterns. No pattern catches a name, and an error's message holds whatever it was given: a failed query's values, a request's address with its order token.
+- Check what a library collects or sends by default, in the installed version (its types and code in `node_modules`), before relying on it. SDKs change their defaults between majors.
+- Errors go to the error service through `error-scrubbing.ts`, the same file in all three apps (`src/utils/` in the backend and the site, `lib/` in the admin panel), which the backend's tests check; see its comment for what may be sent. A new kind of data sent anywhere gets an end-to-end test of what actually arrives (as `e2e/tests/site/error-reporting.spec.ts` does).
+
+## Checking a Change
+
+- Run the app's `pnpm check` (lint, types, unit tests) before committing; the pre-commit hook runs it too.
+- A change to builds or their settings (`next.config.*`, Dockerfiles, the image workflows) is checked with a production build, with the settings production has: the PR's checks don't build the images.
+- A change to a library's options is checked against that library's types in `node_modules`, not from memory.
+- Edit files in `backend/src` with an editor, whole and valid each time: the running dev Strapi reloads on every change, and a half-written file (a shell heredoc that ate its backslashes, say) stops it until it's restarted.
+
+## Commits
+
+A commit's subject is a short sentence that starts with a verb and completes "After this commit it will…": "Return unpaid payments to their form", not "A payment cancelled at the bank goes back to its form". Fixes from a review are one commit, "Address review" or "Fix issues found in review", with each issue a line in its body. Anything longer goes in the body. Pull request titles follow the same rule.
+
 ## TypeScript Conventions
 
 These apply to all three apps.
