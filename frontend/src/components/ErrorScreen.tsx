@@ -21,8 +21,11 @@ export default function ErrorScreen({
   useEffect(() => {
     const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
     if (!dsn || error.digest) return;
-    void import("@/utils/browser-error-reporting").then(
+    // Its code can be gone after a deploy, on a page opened before it:
+    // then there's nothing to report with
+    import("@/utils/browser-error-reporting").then(
       ({ reportBrowserError }) => reportBrowserError(dsn, error),
+      () => {},
     );
   }, [error]);
 

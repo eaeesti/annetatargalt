@@ -96,6 +96,10 @@ module.exports = ({ env }) => {
       client,
       ...connections[client],
       acquireConnectionTimeout: env.int("DATABASE_CONNECTION_TIMEOUT", 60000),
+      // A failed query's error says the query with placeholders, not with
+      // the values it had (a donor's name, a contact message), which would
+      // go into the logs and the error reports
+      compileSqlOnError: false,
     },
   };
 };

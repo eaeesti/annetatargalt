@@ -1,8 +1,4 @@
-import {
-  NOTHING_COLLECTED,
-  scrubBreadcrumb,
-  scrubEvent,
-} from "./error-scrubbing";
+import { SCRUBBING_OPTIONS } from "./error-scrubbing";
 
 /*
  * The admin panel's server errors go to Bugsink (or any Sentry-compatible
@@ -21,12 +17,10 @@ export function errorReportingOptions(dsn: string) {
   return {
     dsn,
     environment: process.env.NODE_ENV,
-    dataCollection: NOTHING_COLLECTED,
+    ...SCRUBBING_OPTIONS,
     ignoreErrors: [
       // Bots posting made-up server actions
       /Server Reference ID did not match/,
     ],
-    beforeSend: scrubEvent,
-    beforeBreadcrumb: scrubBreadcrumb,
   };
 }

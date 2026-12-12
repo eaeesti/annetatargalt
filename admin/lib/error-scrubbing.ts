@@ -56,7 +56,7 @@ interface ScrubbableEvent {
  * The SDK's options for what it collects: none of what it otherwise would
  * (users, cookies, headers, bodies, query strings), cleaned or not.
  */
-export const NOTHING_COLLECTED = {
+const NOTHING_COLLECTED = {
   userInfo: false,
   cookies: false,
   httpHeaders: false,
@@ -68,14 +68,18 @@ export const NOTHING_COLLECTED = {
 const REDACTIONS: Array<[RegExp, string]> = [
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token]"],
   [
-    /[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,
+    /[\p{L}\p{N}._%+'!#$&*^`{|}~-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,
     "[email]",
   ],
-  [/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/gi, "[iban]"],
+  // As banks write them, in groups of four, or run together in any case
+  [/\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b/g, "[iban]"],
+  [/\b[a-z]{2}\d{2}(?=[a-z0-9]*\d{6})[a-z0-9]{11,30}\b/gi, "[iban]"],
   [/(?<!\d)[1-6]\d{10}(?!\d)/g, "[id code]"],
-  // An address's query string or fragment, and any other query string
+  // A query string with a value, and all that follows it: a value can have
+  // spaces in it
+  [/[?#][^\s=?#"'<>]*=.*/g, ""],
+  // An address's query string or fragment
   [/((?:https?:\/\/|\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/g, "$1"],
-  [/[?#][\w.~%[\]$-]+=[^\s"'<>]*/g, ""],
 ];
 
 export function redact(text: string) {
@@ -86,10 +90,20 @@ export function redact(text: string) {
   );
 }
 
-/** A message as it may be sent: its first line, redacted */
+/**
+ * A message as it may be sent: its first line with anything on it, without
+ * the values a query lists after "params:" or writes in quotes (SQL's
+ * literals), redacted.
+ */
 export function safeText(text: string) {
-  const firstLine = text.split("\n", 1)[0] ?? "";
-  return redact(firstLine.split(/\bparams:/)[0] ?? "").trim();
+  const firstLine = text.split("\n").find((line) => line.trim()) ?? "";
+  // A literal follows "(", "," or "=", as in "values ('…', '…')"; an
+  // apostrophe in a word doesn't
+  const withoutValues = (firstLine.split(/\bparams:/)[0] ?? "").replace(
+    /(?<=[(,=]\s*)'(?:[^']|'')*'/g,
+    "'…'",
+  );
+  return redact(withoutValues).trim();
 }
 
 /** An address without its query string or fragment */
@@ -176,3 +190,15 @@ export function scrubEvent<E extends ScrubbableEvent>(event: E) {
   }
   return event;
 }
+
+/**
+ * What each app's SDK starts with, besides its DSN: nothing collected,
+ * everything sent cleaned as above, and no tracing headers on the requests
+ * the apps make (to the payment provider, Google, the backend).
+ */
+export const SCRUBBING_OPTIONS = {
+  dataCollection: NOTHING_COLLECTED,
+  tracePropagationTargets: [],
+  beforeSend: scrubEvent,
+  beforeBreadcrumb: scrubBreadcrumb,
+};

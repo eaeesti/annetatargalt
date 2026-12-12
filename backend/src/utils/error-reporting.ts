@@ -1,8 +1,4 @@
-import {
-  NOTHING_COLLECTED,
-  scrubBreadcrumb,
-  scrubEvent,
-} from "./error-scrubbing";
+import { SCRUBBING_OPTIONS } from "./error-scrubbing";
 import { isRecord } from "./narrow";
 
 /*
@@ -17,6 +13,7 @@ type Sdk = typeof import("@sentry/node");
 interface ReportingStrapi {
   log: { error: (...args: never[]) => unknown };
   stop: (exitCode?: number) => unknown;
+  server?: { httpServer?: { listening: boolean; close: () => unknown } };
 }
 
 /** The SDK, once reporting has started */
@@ -29,7 +26,8 @@ const IGNORED = [/Malicious Path/];
  * Starts reporting, if SENTRY_DSN is set: what's logged as an error, through
  * Strapi's logger (an unexpected error in a request, our own code's failures)
  * or console.error, and what stops the process. A failed start is sent
- * before Strapi exits.
+ * before Strapi exits. Started when Strapi loads src/index.ts, before the
+ * plugins register, so their failures are reported too.
  */
 export async function startErrorReporting(strapi: ReportingStrapi) {
   const dsn = process.env.SENTRY_DSN;
@@ -38,26 +36,21 @@ export async function startErrorReporting(strapi: ReportingStrapi) {
   Sentry.init({
     dsn,
     environment: process.env.NODE_ENV,
-    // Nothing about the request or the user is collected, cleaned or not.
-    // Errors only: with no tracing option at all, nothing is traced.
-    dataCollection: NOTHING_COLLECTED,
+    // Errors only: with no tracing option at all, nothing is traced
+    ...SCRUBBING_OPTIONS,
     integrations: (defaults) => [
       // Rejections are handled below, so that every one stops the process
       ...defaults.filter(({ name }) => name !== "OnUnhandledRejection"),
       Sentry.captureConsoleIntegration({ levels: ["error"] }),
     ],
     ignoreErrors: IGNORED,
-    beforeSend: scrubEvent,
-    beforeBreadcrumb: scrubBreadcrumb,
   });
   sentry = Sentry;
 
   // A promise nobody catches stops the process, as it does without
   // reporting, once it's been sent; Docker starts Strapi again.
   process.on("unhandledRejection", (reason) => {
-    process.stderr.write(
-      `Unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}\n`,
-    );
+    process.stderr.write(`Unhandled rejection: ${describe(reason)}\n`);
     Sentry.captureException(reason);
     void Sentry.flush(2000).finally(() => process.exit(1));
   });
@@ -70,17 +63,31 @@ export async function startErrorReporting(strapi: ReportingStrapi) {
     return Reflect.apply(logError, undefined, args);
   });
 
-  // A failed start: Strapi logs it, then exits at once
+  // A failed start: Strapi logs it, then exits at once. It serves nothing
+  // more while what's waiting is sent (Strapi goes on as if it had stopped).
   const stop = strapi.stop.bind(strapi);
-  Reflect.set(strapi, "stop", (exitCode?: number) =>
-    Sentry.flush(2000).finally(() => stop(exitCode)),
-  );
+  Reflect.set(strapi, "stop", (exitCode?: number) => {
+    const httpServer = strapi.server?.httpServer;
+    if (httpServer?.listening) httpServer.close();
+    void Sentry.flush(2000).finally(() => stop(exitCode));
+  });
+}
+
+/** A rejection's reason as text, whatever it is */
+function describe(reason: unknown) {
+  if (reason instanceof Error) return reason.stack ?? reason.message;
+  try {
+    return String(reason);
+  } catch {
+    return Object.prototype.toString.call(reason);
+  }
 }
 
 /** What was logged: an error, with what was said about it, or a message */
 function report(Sentry: Sdk, args: unknown[]) {
   const error = args.find((arg) => arg instanceof Error);
   const text = args
+    .filter((arg) => !(arg instanceof Error))
     .map((arg) =>
       typeof arg === "string"
         ? arg

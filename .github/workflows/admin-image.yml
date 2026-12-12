@@ -1,7 +1,8 @@
 # Checks the admin panel, then builds its image and publishes it as
 # ghcr.io/<owner>/annetatargalt-admin, tagged with the commit and as "main",
-# on every push to main that changes it. It only publishes: the image holds
-# no secrets or settings, and nothing here connects anywhere else.
+# on every push to main that changes it. The image holds no secrets or
+# settings. The one other place the build connects to is the error service,
+# to upload the server's source maps, with its token.
 # Never on pull requests, whose workflows run code from outside.
 # Actions are pinned to commit shas; the comment says which release.
 name: Admin image

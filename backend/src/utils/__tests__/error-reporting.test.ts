@@ -17,17 +17,26 @@ import { startErrorReporting } from "../error-reporting";
 /** A Strapi with only what the reporting touches */
 function fakeStrapi() {
   const logged: unknown[][] = [];
+  const httpServer = { listening: true, close: vi.fn() };
   const strapi = {
     log: { error: (...args: unknown[]) => void logged.push(args) },
     stop: vi.fn(),
+    server: { httpServer },
   };
   return { strapi, logged };
 }
 
+// Vitest's own listener stays: only the ones the reporting added go
+const vitestListeners = process.listeners("unhandledRejection");
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
-  process.removeAllListeners("unhandledRejection");
+  for (const listener of process.listeners("unhandledRejection")) {
+    if (!vitestListeners.includes(listener)) {
+      process.removeListener("unhandledRejection", listener);
+    }
+  }
 });
 
 describe("reporting what Strapi logs", () => {
@@ -47,6 +56,7 @@ describe("reporting what Strapi logs", () => {
     const error = new TypeError("boom", { cause: new Error("why") });
     strapi.log.error("Failed to send email", error);
     expect(sdk.captureException).toHaveBeenCalledWith(error);
+    expect(sdk.captureMessage).not.toHaveBeenCalled();
     expect(logged).toEqual([["Failed to send email", error]]);
   });
 
@@ -74,8 +84,10 @@ describe("reporting what Strapi logs", () => {
     const { strapi } = fakeStrapi();
     const stop = strapi.stop;
     await startErrorReporting(strapi);
-    await strapi.stop(1);
+    strapi.stop(1);
+    // It serves nothing more meanwhile
+    expect(strapi.server.httpServer.close).toHaveBeenCalled();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith(1));
     expect(sdk.flush).toHaveBeenCalled();
-    expect(stop).toHaveBeenCalledWith(1);
   });
 });
