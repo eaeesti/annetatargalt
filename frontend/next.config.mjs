@@ -199,23 +199,24 @@ const nextConfig = {
   },
 };
 
-// The build's source maps go to the error service, for readable stack traces,
-// when the build has a token for it (a secret in CI): uploaded, then deleted,
-// so no visitor gets them. Without one, the build is as before.
-export default withSentryConfig(nextConfig, {
-  sentryUrl: errorReportingOrigin ?? undefined,
-  // Bugsink has no organizations, and takes this name for none
-  org: "bugsinkhasnoorgs",
-  project: process.env.SENTRY_PROJECT ?? "site",
-  authToken: process.env.SENTRY_AUTH_TOKEN,
-  sourcemaps: {
-    disable: !process.env.SENTRY_AUTH_TOKEN || !errorReportingOrigin,
-  },
-  release: { create: false },
-  telemetry: false,
-  silent: true,
-  // Errors only: nothing wrapped for timing requests
-  autoInstrumentServerFunctions: false,
-  autoInstrumentMiddleware: false,
-  autoInstrumentAppDirectory: false,
-});
+// With an error service (utils/error-reporting.ts), the build's source maps go
+// to it, for readable stack traces, when the build has a token for it (a
+// secret in CI): uploaded, then deleted, so no visitor gets them. Nothing of
+// the SDK's own tracing is built in. Without an error service, the build is
+// as it would be without the SDK.
+export default errorReportingOrigin
+  ? withSentryConfig(nextConfig, {
+      sentryUrl: errorReportingOrigin,
+      // Bugsink has no organizations, and takes this name for none
+      org: "bugsinkhasnoorgs",
+      project: process.env.SENTRY_PROJECT ?? "site",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+      // No release in the browser's code: its files would change name with
+      // every commit, and returning visitors download them again
+      release: { create: false, inject: false },
+      buildTimeInstrumentation: false,
+      telemetry: false,
+      silent: true,
+    })
+  : nextConfig;

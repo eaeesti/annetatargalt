@@ -69,5 +69,9 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/annetatargalt-admin:main
           # Which commit an image is, for whoever runs it.
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            SENTRY_URL=https://errors.annetatargalt.ee
+          secrets: |
+            sentry_auth_token=${{ secrets.ADMIN_SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

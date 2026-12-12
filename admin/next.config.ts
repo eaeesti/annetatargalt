@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 // The Content Security Policy is set per response in proxy.ts, with a nonce.
 const securityHeaders = [
@@ -19,10 +20,6 @@ const nextConfig: NextConfig = {
   // A server with only the files it needs, for the Docker image
   output: "standalone",
   poweredByHeader: false,
-  // The server's own source maps, in the image only: with Node's
-  // --enable-source-maps (Dockerfile), an error's stack names the source
-  // files, for the error reports (lib/error-reporting.ts).
-  experimental: { serverSourceMaps: true },
   async headers() {
     return [
       {
@@ -33,4 +30,23 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// With an error service's address in the build (lib/error-reporting.ts), the
+// server's source maps go to it, for readable stack traces, when the build has
+// a token for it (a secret in CI). Nothing of the SDK's own tracing is built
+// in. Without one, the build is as it would be without the SDK.
+const errorReportingUrl = process.env.SENTRY_URL;
+
+export default errorReportingUrl
+  ? withSentryConfig(nextConfig, {
+      sentryUrl: errorReportingUrl,
+      // Bugsink has no organizations, and takes this name for none
+      org: "bugsinkhasnoorgs",
+      project: process.env.SENTRY_PROJECT ?? "admin",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+      release: { create: false, inject: false },
+      buildTimeInstrumentation: false,
+      telemetry: false,
+      silent: true,
+    })
+  : nextConfig;
