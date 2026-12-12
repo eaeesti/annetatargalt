@@ -1,111 +1,113 @@
-import { Writable } from "node:stream";
-import * as Sentry from "@sentry/node";
-import type { Core } from "@strapi/strapi";
-import { scrubBreadcrumb, scrubEvent } from "./error-scrubbing";
+import {
+  NOTHING_COLLECTED,
+  scrubBreadcrumb,
+  scrubEvent,
+} from "./error-scrubbing";
 import { isRecord } from "./narrow";
 
 /*
  * Errors go to Bugsink (or any Sentry-compatible service) when SENTRY_DSN is
- * set, and nowhere without it. What may be sent, and what never is, is in
- * error-scrubbing.ts.
+ * set, and nowhere without it: then the SDK isn't even loaded. What may be
+ * sent, and what never is, is in error-scrubbing.ts.
  */
+
+type Sdk = typeof import("@sentry/node");
+
+/** What of Strapi the reporting takes over: its logger's errors and its stop */
+interface ReportingStrapi {
+  log: { error: (...args: never[]) => unknown };
+  stop: (exitCode?: number) => unknown;
+}
+
+/** The SDK, once reporting has started */
+let sentry: Sdk | null = null;
 
 /** Errors logged that are someone else's doing: scanners probing for files */
 const IGNORED = [/Malicious Path/];
 
 /**
- * Starts reporting, if SENTRY_DSN is set: what Strapi logs as an error (an
- * unexpected error in a request, or our own code's failures), and what
- * crashes the process.
+ * Starts reporting, if SENTRY_DSN is set: what's logged as an error, through
+ * Strapi's logger (an unexpected error in a request, our own code's failures)
+ * or console.error, and what stops the process. A failed start is sent
+ * before Strapi exits.
  */
-export function startErrorReporting(strapi: Core.Strapi) {
+export async function startErrorReporting(strapi: ReportingStrapi) {
   const dsn = process.env.SENTRY_DSN;
   if (!dsn) return;
+  const Sentry = await import("@sentry/node");
   Sentry.init({
     dsn,
     environment: process.env.NODE_ENV,
     // Nothing about the request or the user is collected, cleaned or not.
     // Errors only: with no tracing option at all, nothing is traced.
-    dataCollection: {
-      userInfo: false,
-      cookies: false,
-      httpHeaders: false,
-      httpBodies: [],
-      urlQueryParams: false,
-    },
-    // A promise nobody catches still stops the process, as it does without
-    // reporting, and it's started again from where nothing is half done.
-    integrations: [Sentry.onUnhandledRejectionIntegration({ mode: "strict" })],
+    dataCollection: NOTHING_COLLECTED,
+    integrations: (defaults) => [
+      // Rejections are handled below, so that every one stops the process
+      ...defaults.filter(({ name }) => name !== "OnUnhandledRejection"),
+      Sentry.captureConsoleIntegration({ levels: ["error"] }),
+    ],
     ignoreErrors: IGNORED,
     beforeSend: scrubEvent,
     beforeBreadcrumb: scrubBreadcrumb,
   });
+  sentry = Sentry;
 
-  // A stream winston writes every entry to; it only needs a log() too
-  const reporter = Object.assign(
-    new Writable({
-      objectMode: true,
-      write(info: unknown, _encoding, done) {
-        if (isRecord(info) && Reflect.get(info, LEVEL) === "error") {
-          report(info);
-        }
-        done();
-      },
-    }),
-    { log: (_info: unknown, next: () => void) => next() },
+  // A promise nobody catches stops the process, as it does without
+  // reporting, once it's been sent; Docker starts Strapi again.
+  process.on("unhandledRejection", (reason) => {
+    process.stderr.write(
+      `Unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}\n`,
+    );
+    Sentry.captureException(reason);
+    void Sentry.flush(2000).finally(() => process.exit(1));
+  });
+
+  // Strapi's logger, with what was logged as it was, before winston turns it
+  // into text: an error keeps its stack and its cause.
+  const logError = strapi.log.error.bind(strapi.log);
+  Reflect.set(strapi.log, "error", (...args: unknown[]) => {
+    report(Sentry, args);
+    return Reflect.apply(logError, undefined, args);
+  });
+
+  // A failed start: Strapi logs it, then exits at once
+  const stop = strapi.stop.bind(strapi);
+  Reflect.set(strapi, "stop", (exitCode?: number) =>
+    Sentry.flush(2000).finally(() => stop(exitCode)),
   );
-  strapi.log.add(reporter);
 }
 
-/** An entry's level, as winston keeps it: the one shown is coloured */
-const LEVEL = Symbol.for("level");
-
-/**
- * A logged error, as an error with its stack. Strapi's logger writes one as
- * its message, then its stack ("TypeError: what happened", then the frames),
- * in one text; the message's first line says what failed.
- */
-export function loggedError(text: string) {
-  const lines = text.split("\n");
-  const firstFrame = lines.findIndex((line) => /^\s+at /.test(line));
-  if (firstFrame === -1) return null;
-  const headerAt = lines
-    .slice(0, firstFrame)
-    .findIndex((line) => /^[\w$.]*(Error|Exception)(: |$)/.test(line));
-  const header = headerAt === -1 ? "" : (lines[headerAt] ?? "");
-  const name = /^[\w$.]*(?:Error|Exception)/.exec(header)?.[0] ?? "Error";
-  // Logged as only its stack: the message is the header's
-  const message =
-    headerAt === 0
-      ? header.slice(name.length).replace(/^: /, "")
-      : (lines[0] ?? "");
-  const error = new Error(message);
-  error.name = name;
-  error.stack = [`${name}: ${message}`, ...lines.slice(firstFrame)].join("\n");
-  return error;
-}
-
-function report(info: Record<string, unknown>) {
-  // Winston keeps an error logged without a message, or something thrown
-  // that isn't an error, as the entry's message
-  const logged = info.message;
-  if (logged instanceof Error) {
-    Sentry.captureException(logged);
+/** What was logged: an error, with what was said about it, or a message */
+function report(Sentry: Sdk, args: unknown[]) {
+  const error = args.find((arg) => arg instanceof Error);
+  const text = args
+    .map((arg) =>
+      typeof arg === "string"
+        ? arg
+        : isRecord(arg) && typeof arg.message === "string"
+          ? arg.message
+          : "",
+    )
+    .filter(Boolean)
+    .join(" ");
+  const said = [text, error instanceof Error ? error.message : ""];
+  if (IGNORED.some((pattern) => said.some((line) => pattern.test(line)))) {
     return;
   }
-  const text =
-    typeof logged === "string" && logged
-      ? logged
-      : typeof info.stack === "string"
-        ? info.stack
-        : "An error was logged without a message";
-  if (IGNORED.some((pattern) => pattern.test(text))) return;
-  const error = loggedError(text);
-  if (error) Sentry.captureException(error);
-  else Sentry.captureMessage(text, "error");
+  if (error) {
+    Sentry.withScope((scope) => {
+      if (text) scope.addBreadcrumb({ category: "log", message: text });
+      Sentry.captureException(error);
+    });
+  } else {
+    Sentry.captureMessage(
+      text || "An error was logged without a message",
+      "error",
+    );
+  }
 }
 
 /** Sends what's still waiting, before the process stops */
-export function flushErrorReports() {
-  return Sentry.flush(2000);
+export async function flushErrorReports() {
+  await sentry?.flush(2000);
 }

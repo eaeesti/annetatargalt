@@ -28,6 +28,9 @@ describe("what a message may say", () => {
       "filters[email][$eq]=[email]",
     );
     expect(redact("ee382200221020145685")).toBe("[iban]");
+    expect(redact("isikukood49001010000 id_49001010000")).toBe(
+      "isikukood[id code] id_[id code]",
+    );
   });
 
   it("leaves out an address's query string and fragment", () => {
@@ -38,6 +41,7 @@ describe("what a message may say", () => {
       "https://example.org/kingi",
     );
     expect(redact("/api/donors?filters[email][$eq]=x")).toBe("/api/donors");
+    expect(redact("aitah?order-token=xyz&name=Jaan")).toBe("aitah");
   });
 
   it("is only its first line, without a failed query's values", () => {
@@ -106,9 +110,56 @@ describe("an event as it's sent", () => {
     );
   });
 
-  it("is grouped without its numbers", () => {
-    expect(scrubEvent(event()).fingerprint).toEqual([
-      "Error: Donation <n> for Jaan: no donor [id code]",
+  it("keeps no page address's query in its frames", () => {
+    const sent = scrubEvent({
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "x",
+            stacktrace: {
+              frames: [
+                {
+                  filename: "https://example.org/aitah?order-token=abc",
+                  abs_path: "https://example.org/aitah?order-token=abc#x",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(sent.exception?.values?.[0]?.stacktrace?.frames).toEqual([
+      {
+        filename: "https://example.org/aitah",
+        abs_path: "https://example.org/aitah",
+      },
+    ]);
+  });
+
+  it("with a stack, is grouped by the SDK's rules", () => {
+    expect(scrubEvent(event()).fingerprint).toBeUndefined();
+  });
+
+  it("as a message, is grouped without its numbers and ids", () => {
+    expect(
+      scrubEvent({
+        message:
+          "Gift 812's email wasn't sent (3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f, 0a1b2c3d4e5f6a7b)",
+      }).fingerprint,
+    ).toEqual(["Gift <id>'s email wasn't sent (<id>, <id>)"]);
+  });
+
+  it("keeps no logged lines, even ones added past beforeBreadcrumb", () => {
+    const sent = scrubEvent({
+      message: "x",
+      breadcrumbs: [
+        { category: "console", message: "Donor Jaan Tamm" },
+        { category: "fetch", data: { url: "/api/decode?order-token=abc" } },
+      ],
+    });
+    expect(sent.breadcrumbs).toEqual([
+      { category: "fetch", data: { url: "/api/decode" } },
     ]);
   });
 });

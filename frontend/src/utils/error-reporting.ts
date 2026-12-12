@@ -1,4 +1,8 @@
-import { scrubBreadcrumb, scrubEvent } from "./error-scrubbing";
+import {
+  NOTHING_COLLECTED,
+  scrubBreadcrumb,
+  scrubEvent,
+} from "@/utils/error-scrubbing";
 
 /*
  * Errors go to Bugsink (or any Sentry-compatible service) when
@@ -17,19 +21,12 @@ export function errorReportingOptions(dsn: string) {
   return {
     dsn,
     environment: process.env.NODE_ENV,
-    dataCollection: {
-      userInfo: false,
-      cookies: false,
-      httpHeaders: false,
-      httpBodies: [],
-      urlQueryParams: false,
-    },
+    dataCollection: NOTHING_COLLECTED,
     ignoreErrors: [
       // Bots posting made-up server actions
       /Server Reference ID did not match/,
-      // Browser extensions, and pages left before a request finished
+      // A browser's own warning about layout, not an error in the code
       /^ResizeObserver loop/,
-      /Load failed|Failed to fetch|NetworkError when attempting to fetch/,
     ],
     beforeSend: scrubEvent,
     beforeBreadcrumb: scrubBreadcrumb,

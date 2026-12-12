@@ -4,7 +4,7 @@
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 if (dsn) {
   const start = () =>
-    void import("./utils/browser-error-reporting").then(
+    void import("@/utils/browser-error-reporting").then(
       ({ startBrowserReporting }) => startBrowserReporting(dsn),
     );
   if (document.readyState === "complete") start();
