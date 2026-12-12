@@ -80,9 +80,10 @@ test("a backend error reaches the error service as its type and stack, with noth
       token.split(".")[1] ?? token,
       "secret-reference-812",
       "EE382200221020145685",
-      "invalid signature",
     ]) {
       expect(envelope).not.toContain(secret);
     }
+    // Nor its message, which the library's code around the frame may say
+    expect(envelope).not.toMatch(/"value":"invalid signature"/);
   }
 });
