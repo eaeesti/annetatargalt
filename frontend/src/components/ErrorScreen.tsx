@@ -23,10 +23,9 @@ export default function ErrorScreen({
     if (!dsn || error.digest) return;
     // Its code can be gone after a deploy, on a page opened before it:
     // then there's nothing to report with
-    import("@/utils/browser-error-reporting").then(
-      ({ reportBrowserError }) => reportBrowserError(dsn, error),
-      () => {},
-    );
+    import("@/utils/browser-error-reporting")
+      .then(({ reportBrowserError }) => reportBrowserError(dsn, error))
+      .catch(() => {});
   }, [error]);
 
   return (

@@ -18,6 +18,10 @@ export function errorReportingOptions(dsn: string) {
     dsn,
     environment: process.env.NODE_ENV,
     ...SCRUBBING_OPTIONS,
+    // Next treats a promise nobody awaited as harmless (a fetch started
+    // early and never used), so its server doesn't report them as errors
+    integrations: <I extends { name: string }>(defaults: I[]) =>
+      defaults.filter(({ name }) => name !== "OnUnhandledRejection"),
     ignoreErrors: [
       // Bots posting made-up server actions
       /Server Reference ID did not match/,

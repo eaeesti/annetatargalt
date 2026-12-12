@@ -130,36 +130,43 @@ const FRAME_FIELDS = [
 ];
 const BREADCRUMB_FIELDS = ["type", "category", "level", "timestamp", "data"];
 
-/** Numbers and long hex ids, which differ for the same failure */
-const withoutIds = (text: string) => text.replace(/[0-9a-f]{8,}|\d+/gi, "<n>");
+/**
+ * Numbers and ids, which differ for the same failure: long hex ids, and long
+ * runs of letters and digits, as Strapi's document ids are
+ */
+const withoutIds = (text: string) =>
+  text.replace(/[a-z0-9]{20,}|[0-9a-f]{8,}|\d+/gi, "<n>");
 
 /**
- * Where an event happened, to group it by: the route or page it happened on,
- * or else the innermost frame of our code, past the reporting's own
- * (error-reporting.ts, which logged messages go through), by its path below
- * src/ and its function. Not by line, which every edit above it moves, and
- * not by a browser's frames, whose files are renamed and whose functions are
- * minified with every build.
+ * Where an event happened, to group it by: the innermost frame of our own
+ * source, past the reporting's own (error-reporting.ts, which logged
+ * messages go through), by its path below src/ and its function; or else,
+ * where the frames are a build's (a browser's or a Next server's, whose
+ * files are renamed and functions minified with every build), the route or
+ * page it happened on. Not by line, which every edit above it moves.
  */
 function whereFrom(event: ScrubbableEvent) {
+  const values = event.exception?.values ?? [];
+  const frames = values[values.length - 1]?.stacktrace?.frames ?? [];
+  const ours = [...frames].reverse().find((frame) => {
+    const file = (frame.filename ?? frame.module ?? "").replace(/\\/g, "/");
+    return (
+      frame.in_app !== false &&
+      file.includes("/src/") &&
+      !/error-reporting/.test(file)
+    );
+  });
+  if (ours) {
+    const file = (ours.filename ?? ours.module ?? "")
+      .replace(/\\/g, "/")
+      .replace(/^.*\/src\//, "");
+    return `${file}:${ours.function ?? "?"}`;
+  }
   if (event.transaction) return withoutIds(event.transaction);
   if (event.request?.url) {
     return withoutIds(event.request.url.replace(/^\w+:\/\/[^/]*/, ""));
   }
-  const values = event.exception?.values ?? [];
-  const frames = values[values.length - 1]?.stacktrace?.frames ?? [];
-  const ours = [...frames]
-    .reverse()
-    .find(
-      (frame) =>
-        frame.in_app !== false &&
-        !/error-reporting/.test(frame.filename ?? frame.module ?? ""),
-    );
-  if (!ours) return "outside our code";
-  const file = (ours.filename ?? ours.module ?? "")
-    .replace(/\\/g, "/")
-    .replace(/^.*\/src\//, "");
-  return `${file}:${ours.function ?? "?"}`;
+  return "outside a request, in a build's code";
 }
 
 /** An event made fit to send, where it is: the SDK made it for this */

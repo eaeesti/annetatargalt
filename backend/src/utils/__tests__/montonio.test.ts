@@ -67,6 +67,9 @@ describe("isSendersMistake", () => {
       new jwt.NotBeforeError("jwt not active", new Date()),
       new jwt.JsonWebTokenError("jwt malformed"),
       new jwt.JsonWebTokenError("invalid token"),
+      new jwt.JsonWebTokenError("jwt signature is required"),
+      new jwt.JsonWebTokenError("invalid algorithm"),
+      new SyntaxError("Unexpected token"),
     ]) {
       expect(montonio.isSendersMistake(error), error.message).toBe(true);
     }
@@ -75,7 +78,6 @@ describe("isSendersMistake", () => {
   it("isn't a signature, key or algorithm that doesn't match, which can be our keys' mistake", () => {
     for (const error of [
       new jwt.JsonWebTokenError("invalid signature"),
-      new jwt.JsonWebTokenError("invalid algorithm"),
       new jwt.JsonWebTokenError("secretOrPublicKey must have a value"),
       new Error("Invalid public key"),
     ]) {

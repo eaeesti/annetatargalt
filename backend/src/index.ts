@@ -80,10 +80,14 @@ async function safely(
   try {
     await fn();
   } catch (error: unknown) {
-    // Logged with its stack, and reported as this step's own failure
+    // Logged with its step and its stack, and reported as this step's own
+    // failure
     strapi.log.error(
-      "❌ A bootstrap step failed, continuing startup anyway:",
-      namedError(`BootstrapStepFailed[${name}]`, describeError(error), error),
+      namedError(
+        `BootstrapStepFailed[${name}]`,
+        `❌ Bootstrap step '${name}' failed, continuing startup anyway: ${describeError(error)}`,
+        error,
+      ),
     );
   }
 }

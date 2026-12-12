@@ -37,6 +37,8 @@ const SENDERS_MISTAKES = [
   "invalid token",
   "jwt must be provided",
   "jwt must be a string",
+  "jwt signature is required",
+  "invalid algorithm",
 ];
 
 const montonio = {
@@ -94,11 +96,13 @@ const montonio = {
 
   /**
    * Whether an order token didn't decode by its sender's doing: expired, not
-   * yet valid, or not a token at all. Anything else, a signature or key that
-   * doesn't match or a key that isn't one, can be our own keys' mistake,
-   * which stops every payment from being confirmed.
+   * yet valid, unsigned, or not a token at all. Anything else, a signature or
+   * key that doesn't match or a key that isn't one, can be our own keys'
+   * mistake, which stops every payment from being confirmed.
    */
   isSendersMistake: (error: unknown) =>
+    // A token whose payload isn't JSON
+    error instanceof SyntaxError ||
     error instanceof jwt.TokenExpiredError ||
     error instanceof jwt.NotBeforeError ||
     (error instanceof jwt.JsonWebTokenError &&

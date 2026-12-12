@@ -82,10 +82,23 @@ describe("an event as it's sent", () => {
     });
   });
 
-  it("is grouped by its type and the route or page it happened on", () => {
+  it("is grouped by its type and the place in our source it happened", () => {
     expect(scrubEvent(failedQuery()).fingerprint).toEqual([
       "DrizzleQueryError",
-      "/api/decode",
+      "db/repositories/donors.repository.js:create",
+    ]);
+  });
+
+  it("without our source in its frames, is grouped by its route or page, without ids", () => {
+    expect(
+      scrubEvent({
+        transaction:
+          "GET /content-manager/collection-types/api::organization.organization/m3x9t2kqa8bz4wy7c1d5e6fg",
+        exception: { values: [{ type: "TypeError" }] },
+      }).fingerprint,
+    ).toEqual([
+      "TypeError",
+      "GET /content-manager/collection-types/api::organization.organization/<n>",
     ]);
     expect(
       scrubEvent({
@@ -141,8 +154,9 @@ describe("an event as it's sent", () => {
     );
   });
 
-  it("as a logged message, is a fixed label, grouped by where it was logged, past the reporting's own frames", () => {
+  it("as a logged message, is a fixed label, grouped by where it was logged, past the reporting's own frames, whatever its route", () => {
     const sent = scrubEvent({
+      transaction: "POST /api/confirm",
       message: "?order-token=abc for Jaan Tamm",
       exception: {
         values: [

@@ -14,19 +14,13 @@ import { isRecord } from "./narrow";
 
 type Sdk = typeof import("@sentry/node");
 
-/** What of Strapi the reporting uses: its logger's errors and its server */
+/** What of Strapi the reporting uses: its logger's errors, and its stop */
 interface ReportingStrapi {
   log: {
     error: (...args: never[]) => unknown;
     warn: (message: string) => unknown;
   };
-  server?: {
-    httpServer?: {
-      listening: boolean;
-      close: (closed: () => void) => unknown;
-      closeIdleConnections?: () => void;
-    };
-  };
+  destroy: () => Promise<unknown>;
 }
 
 /** The SDK, once reporting has started */
@@ -54,14 +48,18 @@ export async function startErrorReporting(strapi: ReportingStrapi) {
       // Errors only: with no tracing option at all, nothing is traced
       ...SCRUBBING_OPTIONS,
       integrations: (defaults) => [
-        // Rejections are handled below, so that every one stops the process
-        ...defaults.filter(({ name }) => name !== "OnUnhandledRejection"),
+        // Rejections and exceptions are handled below, so that each stops
+        // the process as Strapi stops, and logs no donor's data
+        ...defaults.filter(
+          ({ name }) =>
+            name !== "OnUnhandledRejection" && name !== "OnUncaughtException",
+        ),
         Sentry.captureConsoleIntegration({ levels: ["error"] }),
       ],
       ignoreErrors: IGNORED,
     });
     sentry = Sentry;
-    stopOnRejection(Sentry, strapi);
+    stopOnFailure(Sentry, strapi);
     reportLoggedErrors(Sentry, strapi);
   } catch (error) {
     strapi.log.warn(
@@ -70,22 +68,25 @@ export async function startErrorReporting(strapi: ReportingStrapi) {
   }
 }
 
-/** How long the requests under way get to finish, as Strapi's destroy gives them */
-const DRAIN_MS = 4000;
-
 /**
- * A promise nobody catches stops the process, as it does without reporting:
- * it takes no new requests, sends the report while the ones under way
- * finish, then exits, and Docker starts Strapi again.
+ * A promise nobody catches, or an exception, stops the process, as it does
+ * without reporting: once, however many follow. Strapi stops as it does on
+ * a signal (destroy: no new requests, the ones under way finish, the gift
+ * ticker and the email sender stop), the report is sent meanwhile, then it
+ * exits, and Docker starts it again.
  */
-function stopOnRejection(Sentry: Sdk, strapi: ReportingStrapi) {
-  process.on("unhandledRejection", (reason) => {
-    process.stderr.write(`Unhandled rejection: ${described(reason)}\n`);
+function stopOnFailure(Sentry: Sdk, strapi: ReportingStrapi) {
+  let stopping: Promise<unknown> | null = null;
+  const fail = (kind: string) => (reason: unknown) => {
+    process.stderr.write(`${kind}: ${described(reason)}\n`);
     Sentry.captureException(reason);
-    void Promise.all([Sentry.flush(2000), stopServing(strapi)]).finally(() =>
-      process.exit(1),
-    );
-  });
+    stopping ??= Promise.allSettled([
+      Sentry.flush(2000),
+      strapi.destroy(),
+    ]).then(() => process.exit(1));
+  };
+  process.on("unhandledRejection", fail("Unhandled rejection"));
+  process.on("uncaughtException", fail("Uncaught exception"));
 }
 
 /**
@@ -104,18 +105,6 @@ export function described(reason: unknown) {
       ? reason.stack.split("\n").filter((line) => /^\s+at /.test(line))
       : [];
   return [what, ...frames].join("\n");
-}
-
-/** Once the requests under way have finished, or had their time */
-export function stopServing(strapi: ReportingStrapi) {
-  const httpServer = strapi.server?.httpServer;
-  if (!httpServer?.listening) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    httpServer.close(() => resolve());
-    // Kept-alive connections between requests would hold it open
-    httpServer.closeIdleConnections?.();
-    setTimeout(resolve, DRAIN_MS).unref();
-  });
 }
 
 /**

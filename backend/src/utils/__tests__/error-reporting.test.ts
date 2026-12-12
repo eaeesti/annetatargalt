@@ -10,11 +10,7 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@sentry/node", () => sdk);
 
 import { LOGGED_MESSAGE } from "../error-scrubbing";
-import {
-  described,
-  startErrorReporting,
-  stopServing,
-} from "../error-reporting";
+import { described, startErrorReporting } from "../error-reporting";
 
 /** A Strapi with only what the reporting touches */
 function fakeStrapi() {
@@ -24,7 +20,8 @@ function fakeStrapi() {
       error: (...args: unknown[]) => void logged.push(args),
       warn: vi.fn(),
     },
-    server: { httpServer: { listening: true, close: vi.fn() } },
+    // Strapi stopping, which these tests never see the end of
+    destroy: vi.fn(() => new Promise<void>(() => {})),
   };
   return { strapi, logged };
 }
@@ -118,28 +115,16 @@ describe("an unhandled rejection", () => {
     );
   });
 
-  it("stops the server taking requests, and lets the ones under way finish first", async () => {
-    let closed = () => {};
-    const httpServer = {
-      listening: true,
-      close: vi.fn((done: () => void) => {
-        closed = done;
-      }),
-      closeIdleConnections: vi.fn(),
-    };
-    let stopped = false;
-    const stopping = stopServing({
-      log: { error: () => {}, warn: () => {} },
-      server: { httpServer },
-    }).then(() => {
-      stopped = true;
-    });
-    expect(httpServer.close).toHaveBeenCalled();
-    expect(httpServer.closeIdleConnections).toHaveBeenCalled();
-    await Promise.resolve();
-    expect(stopped).toBe(false);
-    closed();
-    await stopping;
-    expect(stopped).toBe(true);
+  it("stops Strapi as a signal does, once, however many follow", async () => {
+    vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
+    const { strapi } = fakeStrapi();
+    await startErrorReporting(strapi);
+    const first = new Error("first");
+    const second = new Error("second");
+    process.emit("unhandledRejection", first, Promise.resolve());
+    process.emit("unhandledRejection", second, Promise.resolve());
+    expect(sdk.captureException).toHaveBeenCalledWith(first);
+    expect(sdk.captureException).toHaveBeenCalledWith(second);
+    expect(strapi.destroy).toHaveBeenCalledTimes(1);
   });
 });

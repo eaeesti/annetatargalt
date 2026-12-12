@@ -4,7 +4,7 @@ import { errorReportingOptions } from "@/utils/error-reporting";
 let started = false;
 
 /** Reports the browser's uncaught errors and rejected promises from now on */
-export function startBrowserReporting(dsn: string) {
+function startBrowserReporting(dsn: string) {
   if (started) return;
   started = true;
   Sentry.init(errorReportingOptions(dsn));
@@ -17,4 +17,13 @@ export function startBrowserReporting(dsn: string) {
 export function reportBrowserError(dsn: string, error: unknown) {
   startBrowserReporting(dsn);
   Sentry.captureException(error);
+}
+
+/**
+ * Reports the errors that happened before the reporting was loaded, and
+ * every one after (instrumentation-client.ts)
+ */
+export function reportBrowserErrors(dsn: string, errors: unknown[]) {
+  startBrowserReporting(dsn);
+  for (const error of errors) Sentry.captureException(error);
 }
