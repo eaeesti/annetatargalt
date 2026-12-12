@@ -9,8 +9,13 @@ const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
  */
 export async function register() {
   if (!dsn) return;
-  const Sentry = await import("@sentry/nextjs");
-  Sentry.init(errorReportingOptions(dsn));
+  try {
+    const Sentry = await import("@sentry/nextjs");
+    Sentry.init(errorReportingOptions(dsn));
+  } catch (error) {
+    // The server starts without reporting, rather than not at all
+    console.warn("Errors aren't reported: the reporting didn't start", error);
+  }
 }
 
 /** Errors in rendering pages and in route handlers, as Next hands them over */

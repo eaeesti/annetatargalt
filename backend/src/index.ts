@@ -15,6 +15,7 @@ import {
   strapiTable,
 } from "./strapi-internals";
 import { isRecord } from "./utils/narrow";
+import { describeError } from "./utils/describe-error";
 import {
   flushErrorReports,
   startErrorReporting,
@@ -25,8 +26,22 @@ import fs from "fs";
 import path from "path";
 
 // Error reporting starts as Strapi loads this file, which it does before the
-// plugins register: their failures, too, are reported (utils/error-reporting).
+// plugins register: what goes wrong while they do is reported too, though not
+// a failure that stops Strapi starting (utils/error-reporting).
 const errorReporting = startErrorReporting(strapi);
+
+/**
+ * An error named for what failed, with what's to be said about it: its
+ * report, which keeps none of the text, has a title of its own and is an
+ * issue of its own, with its own alert.
+ */
+function namedError(name: string, message: string, cause?: unknown) {
+  const error = new Error(message);
+  error.name = name;
+  // Its cause, as the SDK reports it, with its own stack
+  if (cause !== undefined) Reflect.set(error, "cause", cause);
+  return error;
+}
 
 // ---------------------------------------------------------------------------
 // Graceful shutdown
@@ -65,10 +80,10 @@ async function safely(
   try {
     await fn();
   } catch (error: unknown) {
+    // Logged with its stack, and reported as this step's own failure
     strapi.log.error(
-      `❌ Bootstrap step '${name}' failed — continuing startup anyway: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      "❌ A bootstrap step failed, continuing startup anyway:",
+      namedError(`BootstrapStepFailed[${name}]`, describeError(error), error),
     );
   }
 }
@@ -693,28 +708,31 @@ export default {
       }
 
       if (hasDonationTable && donationCount > 0) {
-        // One call, so it's reported once, titled by its first line
+        // One call, so it's reported once, as what it is
         console.error(
-          [
-            `❌ CRITICAL ERROR: DONATION DATA LOSS PREVENTION: the Strapi database has ${donationCount} donations that have NOT been migrated`,
-            "═══════════════════════════════════════════════════════════════",
-            "Starting Strapi with the current code will DELETE these donation tables",
-            "because the schema.json files have been removed.",
-            "",
-            "🛑 YOU MUST MIGRATE YOUR DONATION DATA FIRST!",
-            "",
-            "Migration steps:",
-            "  1. Review the migration guide: docs/completed-migrations/MIGRATION_PLAN.md",
-            "  2. Set up Drizzle database (DRIZZLE_DATABASE_NAME in .env)",
-            "  3. Run: node docs/completed-migrations/scripts/02-migrate-to-drizzle.js",
-            "  4. Verify migration completed successfully",
-            "  5. Restart Strapi",
-            "",
-            "If you've already migrated and see this error:",
-            "  - Check that migration completed (verify Drizzle database has data)",
-            "  - The old Strapi donation tables can be dropped manually after verification",
-            "═══════════════════════════════════════════════════════════════",
-          ].join("\n"),
+          namedError(
+            "UnmigratedDonations",
+            [
+              `❌ CRITICAL ERROR: DONATION DATA LOSS PREVENTION: the Strapi database has ${donationCount} donations that have NOT been migrated`,
+              "═══════════════════════════════════════════════════════════════",
+              "Starting Strapi with the current code will DELETE these donation tables",
+              "because the schema.json files have been removed.",
+              "",
+              "🛑 YOU MUST MIGRATE YOUR DONATION DATA FIRST!",
+              "",
+              "Migration steps:",
+              "  1. Review the migration guide: docs/completed-migrations/MIGRATION_PLAN.md",
+              "  2. Set up Drizzle database (DRIZZLE_DATABASE_NAME in .env)",
+              "  3. Run: node docs/completed-migrations/scripts/02-migrate-to-drizzle.js",
+              "  4. Verify migration completed successfully",
+              "  5. Restart Strapi",
+              "",
+              "If you've already migrated and see this error:",
+              "  - Check that migration completed (verify Drizzle database has data)",
+              "  - The old Strapi donation tables can be dropped manually after verification",
+              "═══════════════════════════════════════════════════════════════",
+            ].join("\n"),
+          ),
         );
         await flushErrorReports();
         process.exit(1);
@@ -740,21 +758,25 @@ export default {
           strapi.log.info("✅ Drizzle database connection verified");
         } catch (error: unknown) {
           console.error(
-            [
-              "❌ WARNING: Cannot connect to Drizzle database",
-              `Error: ${error instanceof Error ? error.message : String(error)}`,
-              "",
-              "This appears to be an existing installation, but Drizzle is not configured.",
-              "Please ensure:",
-              "  - DRIZZLE_DATABASE_NAME environment variable is set",
-              "  - Database connection details are correct in .env",
-              "  - Drizzle database exists and is accessible",
-              "",
-              "Current environment:",
-              `  - DRIZZLE_DATABASE_NAME: ${process.env.DRIZZLE_DATABASE_NAME || "❌ NOT SET"}`,
-              `  - DATABASE_HOST: ${process.env.DATABASE_HOST || "localhost"}`,
-              `  - DATABASE_PORT: ${process.env.DATABASE_PORT || "5432"}`,
-            ].join("\n"),
+            namedError(
+              "DonationsDatabaseUnreachable",
+              [
+                "❌ WARNING: Cannot connect to Drizzle database",
+                `Error: ${describeError(error)}`,
+                "",
+                "This appears to be an existing installation, but Drizzle is not configured.",
+                "Please ensure:",
+                "  - DRIZZLE_DATABASE_NAME environment variable is set",
+                "  - Database connection details are correct in .env",
+                "  - Drizzle database exists and is accessible",
+                "",
+                "Current environment:",
+                `  - DRIZZLE_DATABASE_NAME: ${process.env.DRIZZLE_DATABASE_NAME || "❌ NOT SET"}`,
+                `  - DATABASE_HOST: ${process.env.DATABASE_HOST || "localhost"}`,
+                `  - DATABASE_PORT: ${process.env.DATABASE_PORT || "5432"}`,
+              ].join("\n"),
+              error,
+            ),
           );
         }
       } else {
@@ -765,10 +787,14 @@ export default {
       }
     } catch (error: unknown) {
       console.error(
-        [
-          `❌ Error during startup validation: ${error instanceof Error ? error.message : String(error)}`,
-          "If this persists, check database connectivity",
-        ].join("\n"),
+        namedError(
+          "StartupValidationFailed",
+          [
+            `❌ Error during startup validation: ${describeError(error)}`,
+            "If this persists, check database connectivity",
+          ].join("\n"),
+          error,
+        ),
       );
       // Don't exit - let Strapi handle DB connection errors
     }

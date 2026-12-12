@@ -59,3 +59,27 @@ describe("decodeOrderToken", () => {
     expect(() => montonio.decodeOrderToken(forged)).toThrow();
   });
 });
+
+describe("isSendersMistake", () => {
+  it("is a token that's expired, not yet valid, or not a token", () => {
+    for (const error of [
+      new jwt.TokenExpiredError("jwt expired", new Date()),
+      new jwt.NotBeforeError("jwt not active", new Date()),
+      new jwt.JsonWebTokenError("jwt malformed"),
+      new jwt.JsonWebTokenError("invalid token"),
+    ]) {
+      expect(montonio.isSendersMistake(error), error.message).toBe(true);
+    }
+  });
+
+  it("isn't a signature, key or algorithm that doesn't match, which can be our keys' mistake", () => {
+    for (const error of [
+      new jwt.JsonWebTokenError("invalid signature"),
+      new jwt.JsonWebTokenError("invalid algorithm"),
+      new jwt.JsonWebTokenError("secretOrPublicKey must have a value"),
+      new Error("Invalid public key"),
+    ]) {
+      expect(montonio.isSendersMistake(error), error.message).toBe(false);
+    }
+  });
+});

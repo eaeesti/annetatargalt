@@ -82,16 +82,23 @@ describe("an event as it's sent", () => {
     });
   });
 
-  it("is grouped by its type and where in our code it happened", () => {
+  it("is grouped by its type and the route or page it happened on", () => {
     expect(scrubEvent(failedQuery()).fingerprint).toEqual([
       "DrizzleQueryError",
-      "donors.repository.js:create",
+      "/api/decode",
     ]);
+    expect(
+      scrubEvent({
+        transaction: "GET /api/gift/812",
+        exception: { values: [{ type: "TypeError" }] },
+      }).fingerprint,
+    ).toEqual(["TypeError", "GET /api/gift/<n>"]);
   });
 
-  it("is grouped the same after a deploy renames the build's files", () => {
-    const at = (filename: string) =>
+  it("from a browser, is grouped by its page, whatever the build named its files", () => {
+    const on = (filename: string) =>
       scrubEvent({
+        request: { url: "https://example.org/kingi?x=1" },
         exception: {
           values: [
             {
@@ -102,8 +109,36 @@ describe("an event as it's sent", () => {
         },
       }).fingerprint;
     expect(
-      at("https://example.org/_next/static/chunks/page-3xk8ehac.js"),
-    ).toEqual(at("https://example.org/_next/static/chunks/page-9q2zw1ab.js"));
+      on("https://example.org/_next/static/chunks/06f7jcc3tl5vz.js"),
+    ).toEqual(["TypeError", "/kingi"]);
+    expect(
+      on("https://example.org/_next/static/chunks/1le8ka2bt0-u7.js"),
+    ).toEqual(["TypeError", "/kingi"]);
+  });
+
+  it("without a route or page, is grouped by the file below src/ and the function", () => {
+    const at = (filename: string) =>
+      scrubEvent({
+        exception: {
+          values: [
+            {
+              type: "TypeError",
+              stacktrace: { frames: [{ filename, function: "export" }] },
+            },
+          ],
+        },
+      }).fingerprint;
+    expect(
+      at("/app/dist/src/plugins/donations/server/controllers/donation.js"),
+    ).toEqual([
+      "TypeError",
+      "plugins/donations/server/controllers/donation.js:export",
+    ]);
+    expect(
+      at("/app/dist/src/plugins/donations/server/services/donation.js"),
+    ).not.toEqual(
+      at("/app/dist/src/plugins/donations/server/controllers/donation.js"),
+    );
   });
 
   it("as a logged message, is a fixed label, grouped by where it was logged, past the reporting's own frames", () => {
@@ -130,8 +165,32 @@ describe("an event as it's sent", () => {
       },
     });
     expect(sent.message).toBe(LOGGED_MESSAGE);
-    expect(sent.fingerprint).toEqual([LOGGED_MESSAGE, "contact.js:send"]);
+    expect(sent.fingerprint).toEqual([
+      LOGGED_MESSAGE,
+      "api/contact/contact.js:send",
+    ]);
     expect(JSON.stringify(sent)).not.toMatch(/Jaan|abc/);
+  });
+
+  it("keeps only the fields chosen, whatever else is on it", () => {
+    const event = {
+      ...failedQuery(),
+      contexts: { node_system_error: { syscall: "open", path: "/x/Jaan" } },
+      tags: { donor: "Jaan" },
+      server_name: "box",
+      modules: { x: "1" },
+    };
+    const value = event.exception?.values?.[0];
+    if (value) {
+      Object.assign(value, {
+        mechanism: { type: "x", handled: true, data: { donor: "Jaan" } },
+      });
+    }
+    const sent = scrubEvent(event);
+    expect(Object.keys(sent).sort()).toEqual(
+      ["exception", "fingerprint", "message", "request", "type"].sort(),
+    );
+    expect(JSON.stringify(sent)).not.toMatch(/Jaan/);
   });
 
   it("keeps no logged lines, even ones added past beforeBreadcrumb", () => {
@@ -147,7 +206,7 @@ describe("an event as it's sent", () => {
       ],
     });
     expect(sent.breadcrumbs).toEqual([
-      { category: "fetch", message: undefined, data: { url: "/api/decode" } },
+      { category: "fetch", data: { url: "/api/decode" } },
     ]);
   });
 });

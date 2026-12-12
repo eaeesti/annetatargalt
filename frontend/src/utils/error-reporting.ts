@@ -18,6 +18,9 @@ export function errorReportingOptions(dsn: string) {
     dsn,
     environment: process.env.NODE_ENV,
     ...SCRUBBING_OPTIONS,
+    // A failed fetch's message stays as the browser wrote it: the site shows
+    // and compares it, and the report keeps none of it anyway
+    enhanceFetchErrorMessages: false as const,
     ignoreErrors: [
       // Bots posting made-up server actions
       /Server Reference ID did not match/,

@@ -12,9 +12,10 @@
  * with the stack of the call that logged it. The SDK collects nothing about
  * the request or the user; addresses lose their query strings and
  * fragments; breadcrumbs keep only what kind they are and a request's
- * method, status and address. Without its message, the error service would
- * group every error of a type together, so an event is grouped by its type
- * and where in our code it happened.
+ * method, status and address. Every other field of an event is dropped,
+ * whatever puts it there. Without its message, the error service would group
+ * every error of a type together, so an event is grouped by its type and
+ * where it happened.
  */
 
 interface ScrubbableBreadcrumb {
@@ -38,20 +39,12 @@ interface ScrubbableEvent {
     values?: Array<{
       type?: string;
       value?: string;
+      mechanism?: object;
       stacktrace?: { frames?: ScrubbableFrame[] };
     }>;
   };
-  request?: {
-    url?: string;
-    cookies?: unknown;
-    headers?: unknown;
-    data?: unknown;
-    query_string?: unknown;
-    env?: unknown;
-  };
+  request?: { url?: string };
   transaction?: string;
-  user?: unknown;
-  extra?: unknown;
   breadcrumbs?: ScrubbableBreadcrumb[];
   fingerprint?: string[];
 }
@@ -86,13 +79,75 @@ export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb: B) {
   };
 }
 
+/** Keeps only the named fields of what it's given, and drops the rest */
+function keepOnly(node: unknown, keys: readonly string[]) {
+  if (typeof node !== "object" || node === null) return;
+  for (const key of Object.keys(node)) {
+    if (!keys.includes(key)) Reflect.deleteProperty(node, key);
+  }
+}
+
 /**
- * Where in our code an event happened: the innermost frame that's ours, past
- * the reporting's own (error-reporting.ts, which logged messages go through),
- * by its file without the build's hash in its name, and its function. Not
- * its line, which every edit above it moves.
+ * The fields an event keeps: what identifies it, the error's type and stack,
+ * the page or route, the breadcrumbs, and what the error service needs to
+ * read the stack with the source maps (debug_meta). Anything else, from the
+ * SDK, a library or a later version of either, isn't sent.
  */
-function whereFrom(frames: ScrubbableFrame[]) {
+const EVENT_FIELDS = [
+  "type",
+  "event_id",
+  "timestamp",
+  "platform",
+  "level",
+  "environment",
+  "release",
+  "dist",
+  "sdk",
+  "message",
+  "logentry",
+  "exception",
+  "request",
+  "transaction",
+  "breadcrumbs",
+  "fingerprint",
+  "debug_meta",
+];
+const EXCEPTION_FIELDS = ["type", "stacktrace", "mechanism"];
+const MECHANISM_FIELDS = ["type", "handled", "synthetic"];
+/** A frame's place, and the lines of code around it: code, not data */
+const FRAME_FIELDS = [
+  "filename",
+  "abs_path",
+  "module",
+  "function",
+  "lineno",
+  "colno",
+  "in_app",
+  "platform",
+  "context_line",
+  "pre_context",
+  "post_context",
+];
+const BREADCRUMB_FIELDS = ["type", "category", "level", "timestamp", "data"];
+
+/** Numbers and long hex ids, which differ for the same failure */
+const withoutIds = (text: string) => text.replace(/[0-9a-f]{8,}|\d+/gi, "<n>");
+
+/**
+ * Where an event happened, to group it by: the route or page it happened on,
+ * or else the innermost frame of our code, past the reporting's own
+ * (error-reporting.ts, which logged messages go through), by its path below
+ * src/ and its function. Not by line, which every edit above it moves, and
+ * not by a browser's frames, whose files are renamed and whose functions are
+ * minified with every build.
+ */
+function whereFrom(event: ScrubbableEvent) {
+  if (event.transaction) return withoutIds(event.transaction);
+  if (event.request?.url) {
+    return withoutIds(event.request.url.replace(/^\w+:\/\/[^/]*/, ""));
+  }
+  const values = event.exception?.values ?? [];
+  const frames = values[values.length - 1]?.stacktrace?.frames ?? [];
   const ours = [...frames]
     .reverse()
     .find(
@@ -101,49 +156,42 @@ function whereFrom(frames: ScrubbableFrame[]) {
         !/error-reporting/.test(frame.filename ?? frame.module ?? ""),
     );
   if (!ours) return "outside our code";
-  // "page-3xk8ehac.js" and "page-9q2zw1ab.js" are the same file
   const file = (ours.filename ?? ours.module ?? "")
-    .replace(/^.*[/\\]/, "")
-    .split(/[-_.~]/)
-    .filter((part) => !(part.length >= 4 && /\d/.test(part)))
-    .join(".");
+    .replace(/\\/g, "/")
+    .replace(/^.*\/src\//, "");
   return `${file}:${ours.function ?? "?"}`;
 }
 
 /** An event made fit to send, where it is: the SDK made it for this */
 function scrub(event: ScrubbableEvent) {
-  delete event.user;
-  delete event.extra;
-  const request = event.request;
-  if (request) {
-    delete request.cookies;
-    delete request.headers;
-    delete request.data;
-    delete request.query_string;
-    delete request.env;
-    if (request.url) request.url = withoutQuery(request.url);
-  }
+  keepOnly(event, EVENT_FIELDS);
+  keepOnly(event.request, ["url"]);
+  if (event.request?.url) event.request.url = withoutQuery(event.request.url);
   if (event.transaction) event.transaction = withoutQuery(event.transaction);
   if (event.message !== undefined) event.message = LOGGED_MESSAGE;
   if (event.logentry) event.logentry = { message: LOGGED_MESSAGE };
   for (const exception of event.exception?.values ?? []) {
-    delete exception.value;
+    keepOnly(exception, EXCEPTION_FIELDS);
+    keepOnly(exception.mechanism, MECHANISM_FIELDS);
+    keepOnly(exception.stacktrace, ["frames"]);
     for (const frame of exception.stacktrace?.frames ?? []) {
+      keepOnly(frame, FRAME_FIELDS);
       if (frame.filename) frame.filename = withoutQuery(frame.filename);
       if (frame.abs_path) frame.abs_path = withoutQuery(frame.abs_path);
     }
   }
   const values = event.exception?.values ?? [];
-  const last = values[values.length - 1];
   event.fingerprint = [
-    last?.type ?? LOGGED_MESSAGE,
-    whereFrom(last?.stacktrace?.frames ?? []),
+    values[values.length - 1]?.type ?? LOGGED_MESSAGE,
+    whereFrom(event),
   ];
   // Breadcrumbs added past beforeBreadcrumb too, logged lines included
   if (event.breadcrumbs) {
-    event.breadcrumbs = event.breadcrumbs.flatMap(
-      (breadcrumb) => scrubBreadcrumb(breadcrumb) ?? [],
-    );
+    event.breadcrumbs = event.breadcrumbs.flatMap((breadcrumb) => {
+      const kept = scrubBreadcrumb(breadcrumb);
+      keepOnly(kept, BREADCRUMB_FIELDS);
+      return kept ?? [];
+    });
   }
 }
 

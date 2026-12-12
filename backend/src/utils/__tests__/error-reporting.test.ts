@@ -10,7 +10,11 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@sentry/node", () => sdk);
 
 import { LOGGED_MESSAGE } from "../error-scrubbing";
-import { startErrorReporting } from "../error-reporting";
+import {
+  described,
+  startErrorReporting,
+  stopServing,
+} from "../error-reporting";
 
 /** A Strapi with only what the reporting touches */
 function fakeStrapi() {
@@ -95,5 +99,47 @@ describe("reporting what Strapi logs", () => {
     await startErrorReporting(strapi);
     strapi.log.error(new Error("Malicious Path"));
     expect(sdk.captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unhandled rejection", () => {
+  it("is logged as what it was, without a query's values, and where", () => {
+    const error = new TypeError("Cannot read properties of undefined");
+    error.stack =
+      "TypeError: Cannot read properties of undefined\n    at create (/app/dist/src/db/donors.js:9:3)";
+    expect(described(error)).toBe(
+      "Cannot read properties of undefined\n    at create (/app/dist/src/db/donors.js:9:3)",
+    );
+  });
+
+  it("is logged even if it can't be printed", () => {
+    expect(described(Object.create(null))).toBe(
+      "a reason that can't be printed",
+    );
+  });
+
+  it("stops the server taking requests, and lets the ones under way finish first", async () => {
+    let closed = () => {};
+    const httpServer = {
+      listening: true,
+      close: vi.fn((done: () => void) => {
+        closed = done;
+      }),
+      closeIdleConnections: vi.fn(),
+    };
+    let stopped = false;
+    const stopping = stopServing({
+      log: { error: () => {}, warn: () => {} },
+      server: { httpServer },
+    }).then(() => {
+      stopped = true;
+    });
+    expect(httpServer.close).toHaveBeenCalled();
+    expect(httpServer.closeIdleConnections).toHaveBeenCalled();
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    closed();
+    await stopping;
+    expect(stopped).toBe(true);
   });
 });

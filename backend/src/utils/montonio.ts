@@ -31,6 +31,14 @@ function getPublicKey(): string {
   return key;
 }
 
+/** jsonwebtoken's errors for what isn't a token at all */
+const SENDERS_MISTAKES = [
+  "jwt malformed",
+  "invalid token",
+  "jwt must be provided",
+  "jwt must be a string",
+];
+
 const montonio = {
   /**
    * Fetch a payment redirect URL from Montonio API.
@@ -85,16 +93,16 @@ const montonio = {
   },
 
   /**
-   * Whether an order token didn't decode by its sender's doing: expired, or
-   * not a token at all. Not a signature or key that doesn't match: that can
-   * be our own keys' mistake, which stops every payment from being
-   * confirmed.
+   * Whether an order token didn't decode by its sender's doing: expired, not
+   * yet valid, or not a token at all. Anything else, a signature or key that
+   * doesn't match or a key that isn't one, can be our own keys' mistake,
+   * which stops every payment from being confirmed.
    */
   isSendersMistake: (error: unknown) =>
     error instanceof jwt.TokenExpiredError ||
     error instanceof jwt.NotBeforeError ||
     (error instanceof jwt.JsonWebTokenError &&
-      error.message !== "invalid signature"),
+      SENDERS_MISTAKES.includes(error.message)),
 
   // ─── Payouts (statement reconciliation) ────────────────────────────────────
   //

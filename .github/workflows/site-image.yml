@@ -2,8 +2,9 @@
 # ghcr.io/<owner>/annetatargalt-site, tagged with the commit and as "main",
 # on every push to main that changes it. The build reads the backend's public
 # content (the sitemap and the manifest are made then), with an API token
-# from the repository's secrets: a build secret, never written into the
-# image. The other build settings are public values.
+# from the repository's secrets, and uploads its source maps to the error
+# service, with that service's upload token: build secrets, never written
+# into the image. The other build settings are public values.
 # Never on pull requests, whose workflows run code from outside.
 # Actions are pinned to commit shas; the comment says which release.
 name: Site image

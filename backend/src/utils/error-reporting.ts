@@ -20,7 +20,13 @@ interface ReportingStrapi {
     error: (...args: never[]) => unknown;
     warn: (message: string) => unknown;
   };
-  server?: { httpServer?: { listening: boolean; close: () => unknown } };
+  server?: {
+    httpServer?: {
+      listening: boolean;
+      close: (closed: () => void) => unknown;
+      closeIdleConnections?: () => void;
+    };
+  };
 }
 
 /** The SDK, once reporting has started */
@@ -33,8 +39,9 @@ const IGNORED = [/Malicious Path/];
  * Starts reporting, if SENTRY_DSN is set: what's logged as an error, through
  * Strapi's logger (an unexpected error in a request, our own code's failures)
  * or console.error, and what stops the process. Started when Strapi loads
- * src/index.ts, before the plugins register, so their failures are reported
- * too. If it can't start, Strapi starts without it.
+ * src/index.ts, before the plugins register, so what goes wrong while they
+ * do is reported too, though not a failure that stops Strapi starting. If it
+ * can't start, Strapi starts without it.
  */
 export async function startErrorReporting(strapi: ReportingStrapi) {
   const dsn = process.env.SENTRY_DSN;
@@ -63,19 +70,51 @@ export async function startErrorReporting(strapi: ReportingStrapi) {
   }
 }
 
+/** How long the requests under way get to finish, as Strapi's destroy gives them */
+const DRAIN_MS = 4000;
+
 /**
  * A promise nobody catches stops the process, as it does without reporting:
- * it takes no new requests, sends what's waiting while the ones under way
+ * it takes no new requests, sends the report while the ones under way
  * finish, then exits, and Docker starts Strapi again.
  */
 function stopOnRejection(Sentry: Sdk, strapi: ReportingStrapi) {
   process.on("unhandledRejection", (reason) => {
-    // What it was, without a query's values (describeError)
-    process.stderr.write(`Unhandled rejection: ${describeError(reason)}\n`);
-    const httpServer = strapi.server?.httpServer;
-    if (httpServer?.listening) httpServer.close();
+    process.stderr.write(`Unhandled rejection: ${described(reason)}\n`);
     Sentry.captureException(reason);
-    void Sentry.flush(2000).finally(() => process.exit(1));
+    void Promise.all([Sentry.flush(2000), stopServing(strapi)]).finally(() =>
+      process.exit(1),
+    );
+  });
+}
+
+/**
+ * A rejection's reason to log: what it was, without a query's values
+ * (describeError), then where, its stack's frames, which hold no data.
+ */
+export function described(reason: unknown) {
+  let what: string;
+  try {
+    what = describeError(reason);
+  } catch {
+    what = "a reason that can't be printed";
+  }
+  const frames =
+    reason instanceof Error && typeof reason.stack === "string"
+      ? reason.stack.split("\n").filter((line) => /^\s+at /.test(line))
+      : [];
+  return [what, ...frames].join("\n");
+}
+
+/** Once the requests under way have finished, or had their time */
+export function stopServing(strapi: ReportingStrapi) {
+  const httpServer = strapi.server?.httpServer;
+  if (!httpServer?.listening) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    httpServer.close(() => resolve());
+    // Kept-alive connections between requests would hold it open
+    httpServer.closeIdleConnections?.();
+    setTimeout(resolve, DRAIN_MS).unref();
   });
 }
 
