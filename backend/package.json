@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@fourlights/strapi-plugin-deep-populate": "^1.17.1",
+    "@sentry/node": "11.20.0",
     "@strapi/plugin-users-permissions": "5.62.0",
     "@strapi/provider-email-nodemailer": "5.62.0",
     "@strapi/provider-upload-cloudinary": "5.62.0",

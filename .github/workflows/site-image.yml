@@ -77,7 +77,9 @@ jobs:
             NEXT_PUBLIC_STRAPI_API_URL=https://strapi.annetatargalt.ee
             PLAUSIBLE_DOMAIN=annetatargalt.ee
             UMAMI_WEBSITE_ID=9f633760-80ac-4af4-b80a-992a83e9f7bd
+            NEXT_PUBLIC_SENTRY_DSN=https://4caa658ef5af424ea3b3c83d840597d8@errors.annetatargalt.ee/2
           secrets: |
             strapi_api_token=${{ secrets.STRAPI_API_TOKEN }}
+            sentry_auth_token=${{ secrets.SITE_SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
