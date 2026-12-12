@@ -1,5 +1,4 @@
 import { dirname } from "node:path";
-import { withSentryConfig } from "@sentry/nextjs/config";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -205,7 +204,7 @@ const nextConfig = {
 // the SDK's own tracing is built in. Without an error service, the build is
 // as it would be without the SDK.
 export default errorReportingOrigin
-  ? withSentryConfig(nextConfig, {
+  ? (await import("@sentry/nextjs/config")).withSentryConfig(nextConfig, {
       sentryUrl: errorReportingOrigin,
       // Bugsink has no organizations, and takes this name for none
       org: "bugsinkhasnoorgs",

@@ -655,8 +655,8 @@ function warnIfInternalNetworksInvalid(strapi: Core.Strapi): void {
 }
 
 export default {
-  register({ strapi }: { strapi: Core.Strapi }) {
-    startErrorReporting(strapi);
+  async register({ strapi }: { strapi: Core.Strapi }) {
+    await startErrorReporting(strapi);
     requireImageDescriptions(strapi);
     guardOrganizationDeletes(strapi);
     requireUsableGiftSplit(strapi);
@@ -729,6 +729,7 @@ export default {
         console.error(
           "═══════════════════════════════════════════════════════════════\n",
         );
+        await flushErrorReports();
         process.exit(1);
       }
 

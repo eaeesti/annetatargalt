@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import { errorReportingOptions } from "./error-reporting";
+import { errorReportingOptions } from "@/utils/error-reporting";
 
 let started = false;
 

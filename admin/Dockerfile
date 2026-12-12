@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.10
 # The admin panel's image. It holds no secrets and no settings (but the error
 # service's public address, for uploading source maps): the server
 # side reads STRAPI_URL, the Google sign-in settings and SENTRY_DSN (where its

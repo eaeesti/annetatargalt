@@ -5,13 +5,15 @@
  * the admin panel (lib/error-scrubbing.ts): the backend's tests check that
  * they are, and test it.
  *
- * Only chosen fields keep any text, and of each only its first line, without
- * the values a failed query lists after "params:": an error's message holds
- * whatever it was given, a donor's name included, and no pattern can tell a
- * name. Addresses, ID codes, IBANs, tokens and query strings are taken out of
- * that line too. Request bodies, cookies, headers, the user, extra data and
- * logged lines (console breadcrumbs) aren't sent at all. Stack frames are
- * left as they are: they hold the code, not the data.
+ * The SDK collects nothing about the request or the user (NOTHING_COLLECTED).
+ * Of what it does send, only chosen fields keep any text, and of each only
+ * its first line, without the values a failed query lists after "params:":
+ * an error's message holds whatever it was given, a donor's name included,
+ * and no pattern can tell a name. Addresses, ID codes, IBANs, tokens and
+ * query strings are taken out of that line too. Request bodies, cookies,
+ * headers, the user, extra data and logged lines (console breadcrumbs) aren't
+ * sent at all. Stack frames keep their code, but not the query string of the
+ * page they ran on (a browser names inline scripts by the page's address).
  */
 
 interface ScrubbableBreadcrumb {
@@ -20,10 +22,21 @@ interface ScrubbableBreadcrumb {
   data?: { [key: string]: unknown };
 }
 
+interface ScrubbableFrame {
+  filename?: string;
+  abs_path?: string;
+}
+
 interface ScrubbableEvent {
   message?: string;
   logentry?: { message?: string; params?: unknown[] };
-  exception?: { values?: Array<{ type?: string; value?: string }> };
+  exception?: {
+    values?: Array<{
+      type?: string;
+      value?: string;
+      stacktrace?: { frames?: ScrubbableFrame[] };
+    }>;
+  };
   request?: {
     url?: string;
     cookies?: unknown;
@@ -39,6 +52,18 @@ interface ScrubbableEvent {
   fingerprint?: string[];
 }
 
+/**
+ * The SDK's options for what it collects: none of what it otherwise would
+ * (users, cookies, headers, bodies, query strings), cleaned or not.
+ */
+export const NOTHING_COLLECTED = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: false,
+  httpBodies: [],
+  urlQueryParams: false,
+};
+
 /** What may name or identify a donor, and what it becomes */
 const REDACTIONS: Array<[RegExp, string]> = [
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token]"],
@@ -47,9 +72,10 @@ const REDACTIONS: Array<[RegExp, string]> = [
     "[email]",
   ],
   [/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/gi, "[iban]"],
-  [/\b[1-6]\d{10}\b/g, "[id code]"],
-  // An address's query string or fragment
+  [/(?<!\d)[1-6]\d{10}(?!\d)/g, "[id code]"],
+  // An address's query string or fragment, and any other query string
   [/((?:https?:\/\/|\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/g, "$1"],
+  [/[?#][\w.~%[\]$-]+=[^\s"'<>]*/g, ""],
 ];
 
 export function redact(text: string) {
@@ -98,7 +124,8 @@ export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(breadcrumb: B) {
 
 /**
  * An event as it may be sent, changed where it is: the SDK made it for this.
- * It's grouped by what it says without its numbers, so that one failure
+ * One with a stack is grouped by the SDK's own rules; a message, which has
+ * none, by what it says without its numbers and ids, so that one failure
  * repeated for many donations is one issue, not one each.
  */
 export function scrubEvent<E extends ScrubbableEvent>(event: E) {
@@ -121,19 +148,31 @@ export function scrubEvent<E extends ScrubbableEvent>(event: E) {
       event.logentry.message = safeText(event.logentry.message);
     }
   }
-  for (const exception of event.exception?.values ?? []) {
+  const exceptions = event.exception?.values ?? [];
+  for (const exception of exceptions) {
     if (exception.value) exception.value = safeText(exception.value);
+    for (const frame of exception.stacktrace?.frames ?? []) {
+      if (frame.filename) frame.filename = withoutQuery(frame.filename);
+      if (frame.abs_path) frame.abs_path = withoutQuery(frame.abs_path);
+    }
   }
-  for (const breadcrumb of event.breadcrumbs ?? []) {
+  // Breadcrumbs added past beforeBreadcrumb too, logged lines included
+  const breadcrumbs = event.breadcrumbs ?? [];
+  for (let i = breadcrumbs.length - 1; i >= 0; i--) {
+    const breadcrumb = breadcrumbs[i];
+    if (!breadcrumb || breadcrumb.category === "console") {
+      breadcrumbs.splice(i, 1);
+      continue;
+    }
     if (breadcrumb.message) breadcrumb.message = safeText(breadcrumb.message);
     if (breadcrumb.data) breadcrumb.data = safeData(breadcrumb.data);
   }
 
-  const values = event.exception?.values ?? [];
-  const exception = values[values.length - 1];
-  const said = exception
-    ? `${exception.type ?? ""}: ${exception.value ?? ""}`
-    : (event.message ?? event.logentry?.message ?? "");
-  event.fingerprint ??= [said.replace(/\d+/g, "<n>")];
+  if (exceptions.length === 0) {
+    const said = event.message ?? event.logentry?.message ?? "";
+    event.fingerprint ??= [
+      said.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{12,}|\d+/gi, "<id>"),
+    ];
+  }
   return event;
 }
