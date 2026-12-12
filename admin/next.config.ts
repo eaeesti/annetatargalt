@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
   // A server with only the files it needs, for the Docker image
   output: "standalone",
   poweredByHeader: false,
+  // The server's own source maps, in the image only: with Node's
+  // --enable-source-maps (Dockerfile), an error's stack names the source
+  // files, for the error reports (lib/error-reporting.ts).
+  experimental: { serverSourceMaps: true },
   async headers() {
     return [
       {

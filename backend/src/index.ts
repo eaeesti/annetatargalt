@@ -15,6 +15,10 @@ import {
   strapiTable,
 } from "./strapi-internals";
 import { isRecord } from "./utils/narrow";
+import {
+  flushErrorReports,
+  startErrorReporting,
+} from "./utils/error-reporting";
 import { configuredNetworks, parseNetworks } from "./utils/rate-limiter";
 import { stopSending } from "./plugins/admin-panel/server/services/email-campaign";
 import fs from "fs";
@@ -652,6 +656,7 @@ function warnIfInternalNetworksInvalid(strapi: Core.Strapi): void {
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
+    startErrorReporting(strapi);
     requireImageDescriptions(strapi);
     guardOrganizationDeletes(strapi);
     requireUsableGiftSplit(strapi);
@@ -836,6 +841,7 @@ export default {
     const { httpServer } = strapi.server;
     if (httpServer.listening) httpServer.close();
     await Promise.all([drainRequests(strapi), stopSending(), stopGifts()]);
+    await flushErrorReports();
   },
 };
 
