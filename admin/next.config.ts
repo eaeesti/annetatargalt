@@ -43,7 +43,11 @@ export default errorReportingUrl
       org: "bugsinkhasnoorgs",
       project: process.env.SENTRY_PROJECT ?? "admin",
       authToken: process.env.SENTRY_AUTH_TOKEN,
-      sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+      // The server's only: only its errors are reported
+      sourcemaps: {
+        disable: !process.env.SENTRY_AUTH_TOKEN,
+        assets: [".next/server/**"],
+      },
       release: { create: false, inject: false },
       buildTimeInstrumentation: false,
       telemetry: false,

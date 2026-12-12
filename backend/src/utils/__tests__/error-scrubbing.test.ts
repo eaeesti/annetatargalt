@@ -28,20 +28,22 @@ describe("what a message may say", () => {
       "filters[email][$eq]=[email]",
     );
     expect(redact("ee382200221020145685")).toBe("[iban]");
+    expect(redact("EE38 2200 2210 2014 5685")).toBe("[iban]");
+    expect(redact("o'brien@example.com")).toBe("[email]");
     expect(redact("isikukood49001010000 id_49001010000")).toBe(
       "isikukood[id code] id_[id code]",
     );
   });
 
   it("leaves out an address's query string and fragment", () => {
-    expect(redact("GET /aitah?order-token=abc&x=1 failed")).toBe(
-      "GET /aitah failed",
-    );
+    // With what follows on its line: a value can have spaces in it
+    expect(redact("GET /aitah?order-token=abc&x=1 failed")).toBe("GET /aitah");
     expect(redact("https://example.org/kingi#gift=abc.def")).toBe(
       "https://example.org/kingi",
     );
     expect(redact("/api/donors?filters[email][$eq]=x")).toBe("/api/donors");
     expect(redact("aitah?order-token=xyz&name=Jaan")).toBe("aitah");
+    expect(redact("/aitah?name=Jaan Tamm&x=1")).toBe("/aitah");
   });
 
   it("is only its first line, without a failed query's values", () => {
@@ -52,6 +54,28 @@ describe("what a message may say", () => {
     ).toBe("Failed query: insert into donors (first_name) values ($1)");
     expect(safeText("Failed query: select 1 params: Jaan,Tamm")).toBe(
       "Failed query: select 1",
+    );
+  });
+
+  it("is the first line with anything on it", () => {
+    expect(safeText("\n❌ WARNING: Cannot connect\nmore")).toBe(
+      "❌ WARNING: Cannot connect",
+    );
+  });
+
+  it("is without a query's quoted values", () => {
+    expect(
+      safeText(
+        `insert into "contact_submissions" ("name","message") values ('Jaan Tamm', 'Palun helistage') - Connection terminated unexpectedly`,
+      ),
+    ).toBe(
+      `insert into "contact_submissions" ("name","message") values ('…', '…') - Connection terminated unexpectedly`,
+    );
+  });
+
+  it("leaves ordinary words alone", () => {
+    expect(safeText("Expected id12 from user input")).toBe(
+      "Expected id12 from user input",
     );
   });
 

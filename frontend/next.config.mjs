@@ -215,6 +215,11 @@ export default errorReportingOrigin
       // every commit, and returning visitors download them again
       release: { create: false, inject: false },
       buildTimeInstrumentation: false,
+      // Visitors download none of the SDK's tracing or debugging code
+      bundleSizeOptimizations: {
+        excludeTracing: true,
+        excludeDebugStatements: true,
+      },
       telemetry: false,
       silent: true,
     })
