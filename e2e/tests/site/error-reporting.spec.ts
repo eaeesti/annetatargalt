@@ -1,37 +1,42 @@
 import { expect, test } from "@playwright/test";
 import { errorReports } from "../../helpers/fakes.ts";
 
-test("a browser's error reaches the error service without the page's token, an address or an ID code", async ({
+test("a browser's error reaches the error service as its type and stack, with nothing it said and no token from the page's address", async ({
   page,
 }) => {
   // A page opened as the thank-you page is, with a token in its address
   await page.goto("/kkk?order-token=secret-order-token#token=secret-fragment");
-  const marker = `marker-${Date.now()}`;
+  // Found by its type: nothing else it says arrives
+  const type = `E2EReportingCheck${Date.now()}`;
   const ours = async () =>
     (await errorReports()).filter(
-      ({ project, envelope }) => project === "2" && envelope.includes(marker),
+      ({ project, envelope }) => project === "2" && envelope.includes(type),
     );
 
   // The reporting starts once the page has loaded, so thrown until it's on
   await expect(async () => {
     await page.evaluate(
-      (text) =>
+      ({ name, message }) =>
         setTimeout(() => {
-          throw new Error(text);
+          const error = new Error(message);
+          error.name = name;
+          throw error;
         }),
-      `${marker} for donor@example.com, ID 49001010000\nparams: Jaan,Tamm`,
+      {
+        name: type,
+        message: "Failed for Jaan Tamm, donor@example.com, 49001010000",
+      },
     );
     expect(await ours()).not.toHaveLength(0);
   }).toPass({ timeout: 20_000 });
 
   for (const { envelope } of await ours()) {
-    expect(envelope).toContain(`${marker} for [email], ID [id code]`);
     for (const secret of [
       "secret-order-token",
       "secret-fragment",
+      "Jaan",
       "donor@example.com",
       "49001010000",
-      "Tamm",
     ]) {
       expect(envelope).not.toContain(secret);
     }

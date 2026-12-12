@@ -107,13 +107,8 @@ function startSmtp() {
   smtp.listen(PORTS.smtp, "127.0.0.1");
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => resolve(body));
-    req.on("error", reject);
-  });
+async function readBody(req: IncomingMessage): Promise<string> {
+  return (await readBytes(req)).toString("utf8");
 }
 
 function readBytes(req: IncomingMessage): Promise<Buffer> {

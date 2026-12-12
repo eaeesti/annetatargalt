@@ -5,23 +5,22 @@ const sdk = vi.hoisted(() => ({
   captureException: vi.fn(),
   captureMessage: vi.fn(),
   captureConsoleIntegration: vi.fn(() => ({ name: "CaptureConsole" })),
-  withScope: vi.fn((run: (scope: { addBreadcrumb: () => void }) => void) =>
-    run({ addBreadcrumb: vi.fn() }),
-  ),
   flush: vi.fn(() => Promise.resolve(true)),
 }));
 vi.mock("@sentry/node", () => sdk);
 
+import { LOGGED_MESSAGE } from "../error-scrubbing";
 import { startErrorReporting } from "../error-reporting";
 
 /** A Strapi with only what the reporting touches */
 function fakeStrapi() {
   const logged: unknown[][] = [];
-  const httpServer = { listening: true, close: vi.fn() };
   const strapi = {
-    log: { error: (...args: unknown[]) => void logged.push(args) },
-    stop: vi.fn(),
-    server: { httpServer },
+    log: {
+      error: (...args: unknown[]) => void logged.push(args),
+      warn: vi.fn(),
+    },
+    server: { httpServer: { listening: true, close: vi.fn() } },
   };
   return { strapi, logged };
 }
@@ -40,7 +39,7 @@ afterEach(() => {
 });
 
 describe("reporting what Strapi logs", () => {
-  it("doesn't start, or load the SDK's work, without a DSN", async () => {
+  it("doesn't start without a DSN", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     const { strapi } = fakeStrapi();
     const error = strapi.log.error;
@@ -49,26 +48,45 @@ describe("reporting what Strapi logs", () => {
     expect(strapi.log.error).toBe(error);
   });
 
-  it("sends a logged error as it was, with what was said about it, and still logs it", async () => {
+  it("lets Strapi start without it if it can't start", async () => {
+    vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
+    sdk.init.mockImplementationOnce(() => {
+      throw new Error("broken");
+    });
+    const { strapi } = fakeStrapi();
+    await expect(startErrorReporting(strapi)).resolves.toBeUndefined();
+    expect(strapi.log.warn).toHaveBeenCalled();
+  });
+
+  it("logs, then sends a logged error as the error it was", async () => {
     vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
     const { strapi, logged } = fakeStrapi();
     await startErrorReporting(strapi);
     const error = new TypeError("boom", { cause: new Error("why") });
     strapi.log.error("Failed to send email", error);
+    expect(logged).toEqual([["Failed to send email", error]]);
     expect(sdk.captureException).toHaveBeenCalledWith(error);
     expect(sdk.captureMessage).not.toHaveBeenCalled();
-    expect(logged).toEqual([["Failed to send email", error]]);
   });
 
-  it("sends a message logged on its own", async () => {
+  it("sends a logged message as only that something was logged", async () => {
     vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
     const { strapi } = fakeStrapi();
     await startErrorReporting(strapi);
-    strapi.log.error("Donation 5's email wasn't sent");
-    expect(sdk.captureMessage).toHaveBeenCalledWith(
-      "Donation 5's email wasn't sent",
-      "error",
-    );
+    strapi.log.error("Donation 5's email to Jaan Tamm wasn't sent");
+    expect(sdk.captureMessage).toHaveBeenCalledWith(LOGGED_MESSAGE, "error");
+  });
+
+  it("still logs when the reporting fails", async () => {
+    vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
+    const { strapi, logged } = fakeStrapi();
+    await startErrorReporting(strapi);
+    sdk.captureException.mockImplementationOnce(() => {
+      throw new Error("SDK broke");
+    });
+    const error = new Error("real");
+    expect(() => strapi.log.error(error)).not.toThrow();
+    expect(logged).toEqual([[error]]);
   });
 
   it("leaves scanners' probes out", async () => {
@@ -77,17 +95,5 @@ describe("reporting what Strapi logs", () => {
     await startErrorReporting(strapi);
     strapi.log.error(new Error("Malicious Path"));
     expect(sdk.captureException).not.toHaveBeenCalled();
-  });
-
-  it("sends what's waiting before a failed start stops Strapi", async () => {
-    vi.stubEnv("SENTRY_DSN", "https://key@errors.example.org/1");
-    const { strapi } = fakeStrapi();
-    const stop = strapi.stop;
-    await startErrorReporting(strapi);
-    strapi.stop(1);
-    // It serves nothing more meanwhile
-    expect(strapi.server.httpServer.close).toHaveBeenCalled();
-    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith(1));
-    expect(sdk.flush).toHaveBeenCalled();
   });
 });

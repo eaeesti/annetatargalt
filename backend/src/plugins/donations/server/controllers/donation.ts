@@ -206,8 +206,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     try {
       decoded = montonio.decodeOrderToken(orderToken);
     } catch (error) {
-      // Expired, or not Montonio's: the sender's doing, not an error here
-      console.warn(error);
+      // Expired, or not a token: the sender's doing, not an error here
+      if (montonio.isSendersMistake(error)) console.warn(error);
+      else console.error(error);
       return ctx.badRequest("Invalid payment token");
     }
 
@@ -334,8 +335,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     try {
       decoded = montonio.decodeOrderToken(orderToken);
     } catch (error) {
-      // Expired, or not Montonio's: the sender's doing, not an error here
-      console.warn(error);
+      // Expired, or not a token: the sender's doing, not an error here
+      if (montonio.isSendersMistake(error)) console.warn(error);
+      else console.error(error);
       return ctx.badRequest("Invalid payment token");
     }
 

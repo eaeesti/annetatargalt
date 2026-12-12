@@ -73,12 +73,6 @@ export const DATABASE = {
 };
 
 /**
- * Everything the backend reads, set, so that nothing comes from
- * backend/.env: Strapi reads that file too, but never over a variable that's
- * already set, even to "". Google sign-in stays off, so passwords work, and
- * email goes to the fake mail server.
- */
-/**
  * Where an app's errors go: the fakes' error service (fakes.ts), as a DSN
  * for its project. The apps report as they do in production, so their builds
  * and their scrubbing are tested as they run there.
@@ -86,6 +80,12 @@ export const DATABASE = {
 export const errorReportingDsn = (project: "backend" | "site" | "admin") =>
   `http://e2e@127.0.0.1:${PORTS.fakes}/errors/${{ backend: 1, site: 2, admin: 3 }[project]}`;
 
+/**
+ * Everything the backend reads, set, so that nothing comes from
+ * backend/.env: Strapi reads that file too, but never over a variable that's
+ * already set, even to "". Google sign-in stays off, so passwords work, and
+ * email goes to the fake mail server.
+ */
 export function backendEnv(): Record<string, string> {
   return {
     // Strapi reads the file this names instead of backend/.env, and it

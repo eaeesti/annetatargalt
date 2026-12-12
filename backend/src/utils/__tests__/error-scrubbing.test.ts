@@ -3,149 +3,125 @@ import path from "node:path";
 import { describe, it, expect } from "vitest";
 import type { Breadcrumb, ErrorEvent } from "@sentry/node";
 import {
-  redact,
-  safeText,
+  LOGGED_MESSAGE,
   scrubBreadcrumb,
   scrubEvent,
 } from "../error-scrubbing";
 
 const repository = path.resolve(__dirname, "../../../..");
 
-describe("what a message may say", () => {
-  it("leaves out addresses, ID codes, IBANs and tokens", () => {
-    expect(
-      redact(
-        "For donor@example.com (49001010000), EE382200221020145685, token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
-      ),
-    ).toBe("For [email] ([id code]), [iban], token [token]");
-  });
-
-  it("knows addresses with Estonian letters, encoded ones and lowercase IBANs", () => {
-    expect(redact("mänd@näide.ee jüri.tamm@example.ee")).toBe(
-      "[email] [email]",
-    );
-    expect(redact("filters[email][$eq]=jaan%40example.ee")).toBe(
-      "filters[email][$eq]=[email]",
-    );
-    expect(redact("ee382200221020145685")).toBe("[iban]");
-    expect(redact("EE38 2200 2210 2014 5685")).toBe("[iban]");
-    expect(redact("o'brien@example.com")).toBe("[email]");
-    expect(redact("isikukood49001010000 id_49001010000")).toBe(
-      "isikukood[id code] id_[id code]",
-    );
-  });
-
-  it("leaves out an address's query string and fragment", () => {
-    // With what follows on its line: a value can have spaces in it
-    expect(redact("GET /aitah?order-token=abc&x=1 failed")).toBe("GET /aitah");
-    expect(redact("https://example.org/kingi#gift=abc.def")).toBe(
-      "https://example.org/kingi",
-    );
-    expect(redact("/api/donors?filters[email][$eq]=x")).toBe("/api/donors");
-    expect(redact("aitah?order-token=xyz&name=Jaan")).toBe("aitah");
-    expect(redact("/aitah?name=Jaan Tamm&x=1")).toBe("/aitah");
-  });
-
-  it("is only its first line, without a failed query's values", () => {
-    expect(
-      safeText(
-        "Failed query: insert into donors (first_name) values ($1)\nparams: Jaan,Tamm",
-      ),
-    ).toBe("Failed query: insert into donors (first_name) values ($1)");
-    expect(safeText("Failed query: select 1 params: Jaan,Tamm")).toBe(
-      "Failed query: select 1",
-    );
-  });
-
-  it("is the first line with anything on it", () => {
-    expect(safeText("\n❌ WARNING: Cannot connect\nmore")).toBe(
-      "❌ WARNING: Cannot connect",
-    );
-  });
-
-  it("is without a query's quoted values", () => {
-    expect(
-      safeText(
-        `insert into "contact_submissions" ("name","message") values ('Jaan Tamm', 'Palun helistage') - Connection terminated unexpectedly`,
-      ),
-    ).toBe(
-      `insert into "contact_submissions" ("name","message") values ('…', '…') - Connection terminated unexpectedly`,
-    );
-  });
-
-  it("leaves ordinary words alone", () => {
-    expect(safeText("Expected id12 from user input")).toBe(
-      "Expected id12 from user input",
-    );
-  });
-
-  it("keeps the rest as it is", () => {
-    expect(safeText("TypeError: x is not a function (line 12)")).toBe(
-      "TypeError: x is not a function (line 12)",
-    );
-  });
+/** A failed query, as Drizzle and Postgres would report one */
+const failedQuery = (): ErrorEvent => ({
+  type: undefined,
+  message: "Failed for Jaan Tamm",
+  request: {
+    url: "https://example.org/api/decode?order-token=abc",
+    query_string: "order-token=abc",
+    cookies: { session: "x" },
+    headers: { authorization: "Bearer x" },
+    data: { email: "donor@example.com" },
+  },
+  user: { email: "donor@example.com" },
+  extra: { donor: "Jaan Tamm" },
+  exception: {
+    values: [
+      {
+        type: "DrizzleQueryError",
+        value:
+          "Failed query: insert into donors values ($1)\nparams: Jaan,Tamm",
+        stacktrace: {
+          frames: [
+            {
+              filename: "/app/node_modules/drizzle-orm/session.js",
+              function: "execute",
+              in_app: false,
+            },
+            {
+              filename: "/app/dist/src/db/repositories/donors.repository.js",
+              function: "create",
+              in_app: true,
+              context_line: "const [row] = await db.insert(donors)",
+            },
+            {
+              filename: "https://example.org/aitah?order-token=abc",
+              abs_path: "https://example.org/aitah?order-token=abc#x",
+              in_app: false,
+            },
+          ],
+        },
+      },
+    ],
+  },
 });
 
 describe("an event as it's sent", () => {
-  const event = (): ErrorEvent => ({
-    type: undefined,
-    message: "Failed for donor@example.com\nparams: Jaan,Tamm",
-    request: {
-      url: "https://example.org/api/decode?order-token=abc",
-      query_string: "order-token=abc",
-      cookies: { session: "x" },
-      headers: { authorization: "Bearer x" },
-      data: { email: "donor@example.com" },
-    },
-    user: { email: "donor@example.com" },
-    extra: { donor: "Jaan Tamm" },
-    exception: {
-      values: [
-        {
-          type: "Error",
-          value: "Donation 812 for Jaan: no donor 49001010000\nparams: Jaan",
-          stacktrace: {
-            frames: [
-              {
-                filename:
-                  "/app/node_modules/.pnpm/@strapi+core@5.62.0_a@1.0.0/x.js",
-                context_line: "const u = a ? b : 2; this.#x = 3;",
-              },
-            ],
-          },
-        },
-      ],
-    },
-  });
-
-  it("has no request body, cookies, headers or query, no user and no extra data", () => {
-    const sent = scrubEvent(event());
+  it("has no message, no request body, cookies, headers or query, no user and no extra data", () => {
+    const sent = scrubEvent(failedQuery());
     expect(sent.request).toEqual({ url: "https://example.org/api/decode" });
     expect(sent.user).toBeUndefined();
     expect(sent.extra).toBeUndefined();
-    expect(sent.message).toBe("Failed for [email]");
+    expect(JSON.stringify(sent)).not.toMatch(/Jaan|Tamm|donor@|abc/);
   });
 
-  it("says what failed in its first line only, and leaves the stack alone", () => {
-    const value = scrubEvent(event()).exception?.values?.[0];
-    expect(value?.value).toBe("Donation 812 for Jaan: no donor [id code]");
-    expect(value?.stacktrace).toEqual(
-      event().exception?.values?.[0]?.stacktrace,
+  it("says what went wrong by its type and its stack, not its message", () => {
+    const value = scrubEvent(failedQuery()).exception?.values?.[0];
+    expect(value?.type).toBe("DrizzleQueryError");
+    expect(value?.value).toBeUndefined();
+    expect(value?.stacktrace?.frames?.[1]).toEqual(
+      failedQuery().exception?.values?.[0]?.stacktrace?.frames?.[1],
     );
   });
 
   it("keeps no page address's query in its frames", () => {
+    expect(
+      scrubEvent(failedQuery()).exception?.values?.[0]?.stacktrace?.frames?.[2],
+    ).toEqual({
+      filename: "https://example.org/aitah",
+      abs_path: "https://example.org/aitah",
+      in_app: false,
+    });
+  });
+
+  it("is grouped by its type and where in our code it happened", () => {
+    expect(scrubEvent(failedQuery()).fingerprint).toEqual([
+      "DrizzleQueryError",
+      "donors.repository.js:create",
+    ]);
+  });
+
+  it("is grouped the same after a deploy renames the build's files", () => {
+    const at = (filename: string) =>
+      scrubEvent({
+        exception: {
+          values: [
+            {
+              type: "TypeError",
+              stacktrace: { frames: [{ filename, function: "e" }] },
+            },
+          ],
+        },
+      }).fingerprint;
+    expect(
+      at("https://example.org/_next/static/chunks/page-3xk8ehac.js"),
+    ).toEqual(at("https://example.org/_next/static/chunks/page-9q2zw1ab.js"));
+  });
+
+  it("as a logged message, is a fixed label, grouped by where it was logged, past the reporting's own frames", () => {
     const sent = scrubEvent({
+      message: "?order-token=abc for Jaan Tamm",
       exception: {
         values: [
           {
-            type: "Error",
-            value: "x",
+            value: "?order-token=abc for Jaan Tamm",
             stacktrace: {
               frames: [
                 {
-                  filename: "https://example.org/aitah?order-token=abc",
-                  abs_path: "https://example.org/aitah?order-token=abc#x",
+                  filename: "/app/dist/src/api/contact/contact.js",
+                  function: "send",
+                },
+                {
+                  filename: "/app/dist/src/utils/error-reporting.js",
+                  function: "report",
                 },
               ],
             },
@@ -153,25 +129,9 @@ describe("an event as it's sent", () => {
         ],
       },
     });
-    expect(sent.exception?.values?.[0]?.stacktrace?.frames).toEqual([
-      {
-        filename: "https://example.org/aitah",
-        abs_path: "https://example.org/aitah",
-      },
-    ]);
-  });
-
-  it("with a stack, is grouped by the SDK's rules", () => {
-    expect(scrubEvent(event()).fingerprint).toBeUndefined();
-  });
-
-  it("as a message, is grouped without its numbers and ids", () => {
-    expect(
-      scrubEvent({
-        message:
-          "Gift 812's email wasn't sent (3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f, 0a1b2c3d4e5f6a7b)",
-      }).fingerprint,
-    ).toEqual(["Gift <id>'s email wasn't sent (<id>, <id>)"]);
+    expect(sent.message).toBe(LOGGED_MESSAGE);
+    expect(sent.fingerprint).toEqual([LOGGED_MESSAGE, "contact.js:send"]);
+    expect(JSON.stringify(sent)).not.toMatch(/Jaan|abc/);
   });
 
   it("keeps no logged lines, even ones added past beforeBreadcrumb", () => {
@@ -179,11 +139,15 @@ describe("an event as it's sent", () => {
       message: "x",
       breadcrumbs: [
         { category: "console", message: "Donor Jaan Tamm" },
-        { category: "fetch", data: { url: "/api/decode?order-token=abc" } },
+        {
+          category: "fetch",
+          message: "Jaan",
+          data: { url: "/api/decode?order-token=abc" },
+        },
       ],
     });
     expect(sent.breadcrumbs).toEqual([
-      { category: "fetch", data: { url: "/api/decode" } },
+      { category: "fetch", message: undefined, data: { url: "/api/decode" } },
     ]);
   });
 });
@@ -202,8 +166,10 @@ describe("a breadcrumb as it's sent", () => {
       url: "https://example.org/api/decode?order-token=abc",
       body: { email: "donor@example.com" },
     };
-    const breadcrumb: Breadcrumb = { category: "fetch", data };
-    expect(scrubBreadcrumb(breadcrumb)?.data).toEqual({
+    const breadcrumb: Breadcrumb = { category: "fetch", message: "x", data };
+    const sent = scrubBreadcrumb(breadcrumb);
+    expect(sent?.message).toBeUndefined();
+    expect(sent?.data).toEqual({
       method: "GET",
       status_code: 500,
       url: "https://example.org/api/decode",

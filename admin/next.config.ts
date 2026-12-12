@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
   // A server with only the files it needs, for the Docker image
   output: "standalone",
   poweredByHeader: false,
+  // Only the server's errors are reported (lib/error-reporting.ts), so the
+  // browser's source maps aren't made for uploading
+  productionBrowserSourceMaps: false,
   async headers() {
     return [
       {

@@ -84,6 +84,18 @@ const montonio = {
     return decoded;
   },
 
+  /**
+   * Whether an order token didn't decode by its sender's doing: expired, or
+   * not a token at all. Not a signature or key that doesn't match: that can
+   * be our own keys' mistake, which stops every payment from being
+   * confirmed.
+   */
+  isSendersMistake: (error: unknown) =>
+    error instanceof jwt.TokenExpiredError ||
+    error instanceof jwt.NotBeforeError ||
+    (error instanceof jwt.JsonWebTokenError &&
+      error.message !== "invalid signature"),
+
   // ─── Payouts (statement reconciliation) ────────────────────────────────────
   //
   // GET {MONTONIO_URL}/stores/:storeUuid/payouts            → list payouts

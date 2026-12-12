@@ -24,7 +24,7 @@ What the apps send elsewhere (error reports, analytics, outgoing requests' heade
 
 - Send fields chosen one by one, never free text cleaned with patterns. No pattern catches a name, and an error's message holds whatever it was given: a failed query's values, a request's address with its order token.
 - Check what a library collects or sends by default, in the installed version (its types and code in `node_modules`), before relying on it. SDKs change their defaults between majors.
-- Errors go to the error service through `utils/error-scrubbing.ts`, the same file in all three apps; see its comment for what may be sent. A new kind of data sent anywhere gets an end-to-end test of what actually arrives (as `e2e/tests/site/error-reporting.spec.ts` does).
+- Errors go to the error service through `error-scrubbing.ts`, the same file in all three apps (`src/utils/` in the backend and the site, `lib/` in the admin panel), which the backend's tests check; see its comment for what may be sent. A new kind of data sent anywhere gets an end-to-end test of what actually arrives (as `e2e/tests/site/error-reporting.spec.ts` does).
 
 ## Checking a Change
 
