@@ -1,5 +1,6 @@
 # The admin panel's image. It holds no secrets and no settings: the server
-# side reads STRAPI_URL and the Google sign-in settings from the environment
+# side reads STRAPI_URL, the Google sign-in settings and SENTRY_DSN (where its
+# errors go) from the environment
 # at runtime, and nothing is prerendered with data, so one image runs
 # anywhere. Build from this folder: docker build .
 
@@ -29,8 +30,13 @@ WORKDIR /app
 # The static files aren't in it; Next serves them from .next/static.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+# And every server chunk's source map, which the standalone output leaves
+# mostly out (next.config.ts)
+COPY --from=builder /app/.next/server ./.next/server
 
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3001 NEXT_TELEMETRY_DISABLED=1
+# Errors' stacks as the source names them (next.config.ts)
+ENV NODE_OPTIONS=--enable-source-maps
 EXPOSE 3001
 # The node image's unprivileged user; the server gives it its own uid, with
 # a read-only root filesystem and /tmp in memory.

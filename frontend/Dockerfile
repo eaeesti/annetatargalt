@@ -26,9 +26,15 @@ ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_STRAPI_API_URL
 ARG PLAUSIBLE_DOMAIN
 ARG UMAMI_WEBSITE_ID
+# Where the site's errors go, from the server and from browsers
+# (src/utils/error-reporting.ts); none without it.
+ARG NEXT_PUBLIC_SENTRY_DSN
 # Next copies .env files into the standalone output. There are none here
 # (.dockerignore), and none may reach the image if that ever changes.
+# The error service's upload token, for the source maps (next.config.mjs);
+# without it they aren't made.
 RUN --mount=type=secret,id=strapi_api_token,env=STRAPI_API_TOKEN \
+    --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
     pnpm build && rm -f .next/standalone/.env*
 
 # ---

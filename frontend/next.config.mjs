@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { withSentryConfig } from "@sentry/nextjs";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -58,6 +59,16 @@ const frameAncestors = (() => {
     .join(" ");
 })();
 
+// Errors from visitors' browsers go to the error service named by the DSN
+// (utils/error-reporting.ts), when the build has one.
+const errorReportingOrigin = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SENTRY_DSN ?? "").origin;
+  } catch {
+    return null;
+  }
+})();
+
 const scriptSrc = ["'self'", "'unsafe-inline'", isDev && "'unsafe-eval'"];
 
 const contentSecurityPolicy = [
@@ -70,8 +81,9 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   // Client components call Strapi directly (donate, donateForeign, contact,
   // stats, decode), and Umami's and Plausible's trackers, copies served from
-  // here, send their events to the backend's domain too.
-  `connect-src 'self' ${strapiOrigin}${isDev ? " ws:" : ""}`,
+  // here, send their events to the backend's domain too. Errors go to the
+  // error service, if there is one.
+  `connect-src 'self' ${strapiOrigin}${errorReportingOrigin ? ` ${errorReportingOrigin}` : ""}${isDev ? " ws:" : ""}`,
   // The cause pages embed charts, and iframe is the one tag added to the
   // sanitiser's allowlist. The sanitiser cannot police where an iframe points,
   // so this is what confines it to the chart host.
@@ -187,4 +199,23 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// The build's source maps go to the error service, for readable stack traces,
+// when the build has a token for it (a secret in CI): uploaded, then deleted,
+// so no visitor gets them. Without one, the build is as before.
+export default withSentryConfig(nextConfig, {
+  sentryUrl: errorReportingOrigin ?? undefined,
+  // Bugsink has no organizations, and takes this name for none
+  org: "bugsinkhasnoorgs",
+  project: process.env.SENTRY_PROJECT ?? "site",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: {
+    disable: !process.env.SENTRY_AUTH_TOKEN || !errorReportingOrigin,
+  },
+  release: { create: false },
+  telemetry: false,
+  silent: true,
+  // Errors only: nothing wrapped for timing requests
+  autoInstrumentServerFunctions: false,
+  autoInstrumentMiddleware: false,
+  autoInstrumentAppDirectory: false,
+});
