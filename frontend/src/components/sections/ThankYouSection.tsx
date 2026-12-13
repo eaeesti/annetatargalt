@@ -74,10 +74,12 @@ const NOT_GOING_THROUGH: unknown[] = ["ABANDONED", "VOIDED"];
  * How many more times, and how far apart, the page asks about a payment
  * still on its way (PENDING): as a donor who left the bank without paying
  * comes back, or one whose payment the bank is still sending, which its
- * webhook may report paid in a moment.
+ * webhook may report paid in a moment, which is then seen at once. For 3
+ * seconds only: most come back having cancelled, and wait for nothing, and
+ * the form they go back to says not to pay twice.
  */
-const PENDING_CHECKS = 4;
-const PENDING_CHECK_MS = 2500;
+const PENDING_CHECKS = 6;
+const PENDING_CHECK_MS = 500;
 
 export default function ThankYouSection({
   title,
