@@ -21,12 +21,7 @@ import BankChooser from "../elements/forms/BankChooser";
 import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
-import {
-  type Needed,
-  typed,
-  unfinished,
-  useWhenLeft,
-} from "@/utils/unfinished";
+import { typed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { classes } from "@/utils/react";
 import { useInBrowser } from "@/utils/use-in-browser";
 import { useSendOnce } from "@/utils/use-send-once";
@@ -262,7 +257,7 @@ function DonationForm({
   // bank and the terms in words of their own.
   const company = donation.companyDonation;
   const dedication = donation.type === "onetime" && donation.dedicateDonation;
-  const needed: Needed[] = [
+  const needed = [
     typed(
       "first_name",
       !validity.firstName,
@@ -356,7 +351,7 @@ function DonationForm({
   useWhenLeft(() => {
     if (!started.current || sendOnce.isSending() || donated) return;
     // The first step's Next says nothing under it: these are for this alone.
-    const neededFirst: Needed[] = [
+    const neededFirst = [
       {
         field: "amount",
         blocking: !validity.amount,
@@ -372,7 +367,9 @@ function DonationForm({
     ];
     track("donation-form:left", {
       step: stage === 0 ? "donation" : "info",
-      ...unfinished(stage === 0 ? neededFirst : needed),
+      // The details' Donate waits for the first step's too, as a draft's
+      // cause the site no longer has
+      ...unfinished(stage === 0 ? neededFirst : [...neededFirst, ...needed]),
     });
   });
   const openedAs = useRef<string | null>(null);
@@ -504,6 +501,9 @@ function DonationForm({
       return;
     }
 
+    // Saved: from here on, an error mustn't let it be sent again. A one-off
+    // can be paid anew after Back from the bank, as it isn't paid yet.
+    sendOnce.saved({ payableAgain: donation.type === "onetime" });
     const data = await readStrapiJson<{ redirectURL?: string }>(response);
     if (donation.type === "onetime") {
       if (!data.redirectURL) {
@@ -604,11 +604,9 @@ function DonationForm({
         onClick={() => {
           if (!sendOnce.begin()) return;
           trackSubmitted();
-          // Anything else that goes wrong: an answer that isn't the JSON it
-          // should be, say. The form can be sent again.
-          donate().catch((error: unknown) =>
-            showError("server", String(error)),
-          );
+          // Anything else that goes wrong, as an answer that isn't the JSON
+          // it should be: said, and sendable again only if nothing was saved
+          donate().catch((error: unknown) => showError("server", ""));
         }}
         disabled={!canDonate || sendOnce.sending}
         buttonType="button"

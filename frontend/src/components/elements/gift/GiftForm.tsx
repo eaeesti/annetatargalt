@@ -86,12 +86,7 @@ import {
   withoutNote,
 } from "@/utils/string";
 import { track } from "@/utils/analytics";
-import {
-  type Needed,
-  typed,
-  unfinished,
-  useWhenLeft,
-} from "@/utils/unfinished";
+import { typed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { uiText, wrapperName } from "@/utils/ui-text";
 import { useSendOnce } from "@/utils/use-send-once";
 import type {
@@ -474,7 +469,7 @@ export default function GiftForm({
   // Its analytics name too, and whether it's empty or holds something that
   // won't do.
   const company = donation.companyDonation;
-  const needed: Needed[][] = [
+  const needed = [
     [
       typed(
         "recipient_name",
@@ -872,6 +867,9 @@ export default function GiftForm({
       showError("server", await describeErrorResponse(response));
       return;
     }
+    // Saved: from here on, an error mustn't let it be sent again, except
+    // after Back from the bank, as it isn't paid yet
+    sendOnce.saved({ payableAgain: true });
     const data = await readStrapiJson<{ redirectURL?: string }>(response);
     if (data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
@@ -1381,12 +1379,11 @@ export default function GiftForm({
             event.preventDefault();
             if (!stageValidity[stage]) return;
             if (stage < 2) toStep(stage + 1);
-            // Anything else that goes wrong: an answer that isn't the JSON
-            // it should be, say. The form can be sent again.
+            // Anything else that goes wrong, as an answer that isn't the
+            // JSON it should be: said, and sendable again only if nothing
+            // was saved
             else {
-              donate().catch((error: unknown) =>
-                showError("server", String(error)),
-              );
+              donate().catch((error: unknown) => showError("server", ""));
             }
           }}
         >

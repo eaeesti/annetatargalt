@@ -38,12 +38,13 @@ export function unfinished(needed: Needed[]) {
 
 /**
  * Calls report each time the visitor switches away from the page or closes
- * it, and when they go on to another of the site's pages; report itself
- * decides whether there's anything to say (a form started and not sent).
- * Switching away is the last moment a phone's browser surely lets a page
- * send anything, so it can't wait to see whether they come back: one who
- * does, and leaves again, is reported again, and a visit's last report is
- * where it was left.
+ * it; report itself decides whether there's anything to say (a form
+ * started and not sent). Switching away is the last moment a phone's
+ * browser surely lets a page send anything, so it can't wait to see whether
+ * they come back: one who does, and leaves again, is reported again, so
+ * only a visit's last report, in a visit that sent nothing, is where it was
+ * left. Going on to another of the site's pages isn't counted: the form
+ * also unmounts when it's only made anew in place, as for another link's.
  */
 export function useWhenLeft(report: () => void) {
   const latest = useRef(report);
@@ -55,10 +56,6 @@ export function useWhenLeft(report: () => void) {
       if (document.visibilityState === "hidden") latest.current();
     };
     document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      document.removeEventListener("visibilitychange", onHidden);
-      // Gone from the page: on to another of the site's
-      latest.current();
-    };
+    return () => document.removeEventListener("visibilitychange", onHidden);
   }, []);
 }
