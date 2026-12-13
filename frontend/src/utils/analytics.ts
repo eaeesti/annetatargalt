@@ -54,6 +54,11 @@ export interface Events {
   "donation-form:step-opened": { step: "info"; type: DonationType };
   /** Back from the details to the first step, any way: a button, the browser's */
   "donation-form:went-back": undefined;
+  /**
+   * Switched away from or closed, started and not sent (they may yet come
+   * back to it): the step it was on, and what that still waited for.
+   */
+  "donation-form:left": { step: "donation" | "info" } & Unfinished;
   "donation:submitted": {
     type: DonationType;
     /** All of it, support for the platform included */
@@ -107,6 +112,11 @@ export interface Events {
   "gift-form:started": undefined;
   /** A step after the first: the donation, then the donor's details */
   "gift-form:step-opened": { step: "donation" | "details" };
+  /**
+   * Switched away from or closed, started and not sent (they may yet come
+   * back to it): the step it was on, and what that still waited for.
+   */
+  "gift-form:left": { step: "gift" | "donation" | "details" } & Unfinished;
   /** The preview, opened over the form on a narrow screen */
   "gift-preview:opened": undefined;
   "gift:submitted": {
@@ -153,22 +163,39 @@ export interface Events {
 /** "network" when no answer came, "server" when the answer was an error */
 type FailureReason = "network" | "server";
 
+/**
+ * A step's fields that still hold it up, by their names in analytics, comma
+ * separated, or "none": those not given yet, and those given that won't do
+ * (utils/unfinished.ts)
+ */
+type Unfinished = { missing: string; invalid: string };
+
 type EventData = Record<string, string | number | boolean>;
 
-/** What Plausible's manual script takes with an event: the page's address */
-type PlausibleOptions = { u: string };
+/**
+ * What Plausible's manual script takes with an event: the page's address,
+ * and what to call once it has been sent
+ */
+type PlausibleOptions = { u: string; callback?: () => void };
 
 declare global {
   interface Window {
     plausible?: ((eventName: string, options: PlausibleOptions) => void) & {
       q?: [string, PlausibleOptions][];
+      /** Set by its script once it runs */
+      l?: boolean;
     };
-    umami?: { track: (eventName: string, data?: EventData) => void };
+    /** Its track() resolves once the event has been sent */
+    umami?: { track: (eventName: string, data?: EventData) => unknown };
   }
 }
 
-// Umami's events from before its script ran
-const umamiQueue: [string, EventData | undefined][] = [];
+/** How long trackBeforeLeaving() holds a page up at most */
+export const LEAVING_WAIT_MS = 1000;
+
+// Umami's events from before its script ran, each with what to call once
+// it's sent
+const umamiQueue: [string, EventData | undefined, () => void][] = [];
 
 /** What track() takes after an event's name: its properties, or nothing for events without any */
 export type EventArgs<E extends keyof Events> = Events[E] extends undefined
@@ -176,8 +203,44 @@ export type EventArgs<E extends keyof Events> = Events[E] extends undefined
   : [Events[E]];
 
 export function track<E extends keyof Events>(name: E, ...args: EventArgs<E>) {
+  send(name, args);
+}
+
+/**
+ * track(), for an event sent just before the site sends the visitor to
+ * another one (their bank's): it resolves once the event has gone, or after
+ * LEAVING_WAIT_MS, as a page that's being left can lose what it was sending.
+ */
+export function trackBeforeLeaving<E extends keyof Events>(
+  name: E,
+  ...args: EventArgs<E>
+) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, LEAVING_WAIT_MS);
+    send(name, args, () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** Sends an event to both, calling onSent once both have sent it */
+function send<E extends keyof Events>(
+  name: E,
+  args: EventArgs<E>,
+  onSent?: () => void,
+) {
   if (typeof window === "undefined") return;
-  for (const old of PLAUSIBLE_EVENTS[name](...args)) sendPlausible(old);
+  const plausibleNames = PLAUSIBLE_EVENTS[name](...args);
+  // One for each of Plausible's, and one for Umami's
+  let unsent = plausibleNames.length + 1;
+  const sentOne = () => {
+    unsent -= 1;
+    if (unsent === 0) onSent?.();
+  };
+  for (const old of plausibleNames) {
+    sendPlausible(old, onSent && sentOne);
+  }
 
   // Umami's script has no queue, and won't start if window.umami is already
   // there. Deferred scripts run before the page's load event, so what comes
@@ -190,21 +253,34 @@ export function track<E extends keyof Events>(name: E, ...args: EventArgs<E>) {
       Object.entries(data).filter(([, value]) => value !== undefined),
     );
   if (window.umami) {
-    window.umami.track(name, props);
+    sendUmami(name, props, sentOne);
   } else if (document.readyState !== "complete") {
     if (umamiQueue.length === 0) {
       window.addEventListener(
         "load",
         () => {
-          for (const [queued, queuedData] of umamiQueue.splice(0)) {
-            window.umami?.track(queued, queuedData);
-          }
+          for (const queued of umamiQueue.splice(0)) sendUmami(...queued);
         },
         { once: true },
       );
     }
-    umamiQueue.push([name, props]);
+    umamiQueue.push([name, props, sentOne]);
+  } else {
+    sentOne();
   }
+}
+
+/** Calls sent once it's sent, or at once if Umami isn't there to send it */
+function sendUmami(
+  name: string,
+  data: EventData | undefined,
+  sent: () => void,
+) {
+  if (!window.umami) {
+    sent();
+    return;
+  }
+  Promise.resolve(window.umami.track(name, data)).then(sent, sent);
 }
 
 /** Counts a pageview in Plausible. Umami's tracker counts its own. */
@@ -213,7 +289,7 @@ export function trackPageview() {
   sendPlausible("pageview");
 }
 
-function sendPlausible(eventName: string) {
+function sendPlausible(eventName: string, callback?: () => void) {
   // Plausible's script is deferred, so events from a page that has only just
   // loaded (the thank-you page, a 404) can come before it. They wait in the
   // queue it sends when it starts.
@@ -223,7 +299,13 @@ function sendPlausible(eventName: string) {
       void queue.push([queued, options]),
     { q: queue },
   );
-  window.plausible(eventName, { u: analyticsUrl(location.href) });
+  const u = analyticsUrl(location.href);
+  window.plausible(eventName, callback ? { u, callback } : { u });
+  // After the page's load event, a script that hasn't run was blocked or
+  // switched off, and won't call back.
+  if (callback && document.readyState === "complete" && !window.plausible.l) {
+    callback();
+  }
 }
 
 /**

@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { analyticsUrl, track, trackPageview } from "../analytics";
+import {
+  analyticsUrl,
+  LEAVING_WAIT_MS,
+  track,
+  trackBeforeLeaving,
+  trackPageview,
+} from "../analytics";
 
 type Umami = NonNullable<Window["umami"]>;
-type Plausible = (eventName: string, options: { u: string }) => void;
+type Plausible = NonNullable<Window["plausible"]>;
 
 // The thank-you page, whose order token mustn't reach the analytics
 const PAGE = "https://example.org/aitah?order-token=SECRET&utm_source=mail";
@@ -13,7 +19,8 @@ let umami: { track: ReturnType<typeof vi.fn<Umami["track"]>> };
 let onLoad: (() => void)[];
 
 function stubBrowser({ loaded = true, scripts = true } = {}) {
-  plausible = vi.fn<Plausible>();
+  // The script marks itself as having run
+  plausible = Object.assign(vi.fn<Plausible>(), { l: true });
   umami = { track: vi.fn<Umami["track"]>() };
   onLoad = [];
   vi.stubGlobal("window", {
@@ -226,6 +233,89 @@ describe("track", () => {
     track("contact-form:sent");
 
     expect(onLoad).toHaveLength(0);
+  });
+});
+
+describe("trackBeforeLeaving", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function settled(promise: Promise<void>) {
+    let done = false;
+    void promise.then(() => (done = true));
+    return () => done;
+  }
+
+  it("resolves once both have sent it", async () => {
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(umami.track).toHaveBeenCalledWith("recurring-donation:created", {
+      amount: 20,
+    });
+    // Umami has sent it; Plausible hasn't called back yet
+    expect(isDone()).toBe(false);
+
+    const [[oldName, options]] = plausible.mock.calls;
+    expect(oldName).toBe("donation-recurring-created");
+    expect(options.u).toBe(COUNTED_AS);
+    options.callback?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isDone()).toBe(true);
+  });
+
+  it("gives up waiting after a while, so the visitor still goes on", async () => {
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+
+    await vi.advanceTimersByTimeAsync(LEAVING_WAIT_MS - 1);
+    expect(isDone()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isDone()).toBe(true);
+  });
+
+  it("doesn't wait for an Umami that was blocked", async () => {
+    stubBrowser({ loaded: true, scripts: false });
+    window.plausible = plausible;
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+
+    plausible.mock.calls[0][1].callback?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isDone()).toBe(true);
+  });
+
+  it("resolves for an event from before the page loaded once it's sent", async () => {
+    stubBrowser({ loaded: false, scripts: false });
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+    window.plausible = Object.assign(window.plausible ?? plausible, {
+      l: true,
+    });
+    window.plausible.q?.[0]?.[1].callback?.();
+
+    window.umami = umami;
+    for (const listener of onLoad) listener();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(umami.track).toHaveBeenCalledWith("recurring-donation:created", {
+      amount: 20,
+    });
+    expect(isDone()).toBe(true);
+  });
+
+  it("doesn't wait for a Plausible that was blocked", async () => {
+    stubBrowser({ loaded: true, scripts: false });
+    window.umami = umami;
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isDone()).toBe(true);
   });
 });
 

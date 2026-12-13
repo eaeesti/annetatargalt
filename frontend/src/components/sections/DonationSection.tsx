@@ -21,8 +21,10 @@ import BankChooser from "../elements/forms/BankChooser";
 import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
+import { typed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { classes } from "@/utils/react";
 import { useInBrowser } from "@/utils/use-in-browser";
+import { useSendOnce } from "@/utils/use-send-once";
 import {
   ArrowLeftIcon,
   GiftIcon,
@@ -36,7 +38,7 @@ import Proportions from "@/utils/proportions";
 import Modal from "../Modal";
 import type { ModalData } from "../Modal";
 import CompanyInput from "../elements/forms/CompanyInput";
-import { track } from "@/utils/analytics";
+import { track, trackBeforeLeaving } from "@/utils/analytics";
 import DedicationInput from "../elements/forms/DedicationInput";
 import DonationLines from "../elements/forms/DonationLines";
 import DonationOverview from "../elements/forms/DonationOverview";
@@ -255,22 +257,66 @@ function DonationForm({
   // bank and the terms in words of their own.
   const company = donation.companyDonation;
   const dedication = donation.type === "onetime" && donation.dedicateDonation;
-  const needed: [boolean, string | null][] = [
-    [!validity.firstName, props.firstNameText],
-    [!validity.lastName, props.lastNameText],
-    [!validity.email, props.emailText],
-    [!validity.idCode, withoutNote(props.idCodeText)],
-    [company && !validity.companyName, props.companyNameText],
-    [company && !validity.companyCode, props.companyCodeText],
-    [dedication && !validity.dedicationName, props.dedicationNameText],
-    [dedication && !validity.dedicationEmail, props.dedicationEmailText],
-    [donation.type === "recurring" && !donation.bank, props.bankNeededText],
-    [!donation.acceptTerms, props.termsNeededText],
+  const needed = [
+    typed(
+      "first_name",
+      !validity.firstName,
+      donation.firstName,
+      props.firstNameText,
+    ),
+    typed(
+      "last_name",
+      !validity.lastName,
+      donation.lastName,
+      props.lastNameText,
+    ),
+    typed("email", !validity.email, donation.email, props.emailText),
+    typed(
+      "id_code",
+      !validity.idCode,
+      donation.idCode,
+      withoutNote(props.idCodeText),
+    ),
+    typed(
+      "company_name",
+      company && !validity.companyName,
+      donation.companyName,
+      props.companyNameText,
+    ),
+    typed(
+      "company_code",
+      company && !validity.companyCode,
+      donation.companyCode,
+      props.companyCodeText,
+    ),
+    typed(
+      "dedication_name",
+      dedication && !validity.dedicationName,
+      donation.dedicationName,
+      props.dedicationNameText,
+    ),
+    typed(
+      "dedication_email",
+      dedication && !validity.dedicationEmail,
+      donation.dedicationEmail,
+      props.dedicationEmailText,
+    ),
+    {
+      field: "bank",
+      blocking: donation.type === "recurring" && !donation.bank,
+      empty: true,
+      label: props.bankNeededText,
+    },
+    {
+      field: "terms",
+      blocking: !donation.acceptTerms,
+      empty: true,
+      label: props.termsNeededText,
+    },
   ];
-  const stillNeeded = needed.flatMap(([missing, text]) =>
-    missing && text ? [text] : [],
+  const stillNeeded = needed.flatMap(({ blocking, label }) =>
+    blocking && label ? [label] : [],
   );
-
   // Two steps: the amount and where it goes, then details and paying. (A
   // draft from when there were more steps picks up on the last.)
   const lastStage = 1;
@@ -300,6 +346,32 @@ function DonationForm({
     started.current = true;
     track("donation-form:started", { from_link: fromLink });
   };
+  const sendOnce = useSendOnce();
+  // Leaving it is counted from its start, and while it isn't being sent
+  useWhenLeft(() => {
+    if (!started.current || sendOnce.isSending() || donated) return;
+    // The first step's Next says nothing under it: these are for this alone.
+    const neededFirst = [
+      {
+        field: "amount",
+        blocking: !validity.amount,
+        empty: !donation.amount,
+        label: null,
+      },
+      {
+        field: "cause",
+        blocking: donation.proportions.chosenKeys().length === 0,
+        empty: true,
+        label: null,
+      },
+    ];
+    track("donation-form:left", {
+      step: stage === 0 ? "donation" : "info",
+      // The details' Donate waits for the first step's too, as a draft's
+      // cause the site no longer has
+      ...unfinished(stage === 0 ? neededFirst : [...neededFirst, ...needed]),
+    });
+  });
   const openedAs = useRef<string | null>(null);
   useEffect(() => {
     openedAs.current ??= draftJson;
@@ -371,6 +443,16 @@ function DonationForm({
       locale,
     );
 
+  const showError = (reason: "network" | "server", description: string) => {
+    track("donation:failed", { type: donation.type, reason });
+    sendOnce.end();
+    showModal({
+      icon: "error",
+      title: props.global.errorText ?? "Error",
+      description,
+    });
+  };
+
   const donate = async () => {
     const donationData: Record<string, unknown> = {
       type: donation.type,
@@ -405,15 +487,6 @@ function DonationForm({
       donationData.dedicationMessage = donation.dedicationMessage;
     }
 
-    const showError = (reason: "network" | "server", description: string) => {
-      track("donation:failed", { type: donation.type, reason });
-      showModal({
-        icon: "error",
-        title: props.global.errorText ?? "Error",
-        description,
-      });
-    };
-
     let response;
     try {
       response = await makeDonationRequest(donationData);
@@ -428,8 +501,15 @@ function DonationForm({
       return;
     }
 
-    const data = await readStrapiJson<{ redirectURL: string }>(response);
-    if (donation.type === "onetime" && data.redirectURL) {
+    // Saved: from here on, an error mustn't let it be sent again. A one-off
+    // can be paid anew after Back from the bank, as it isn't paid yet.
+    sendOnce.saved({ payableAgain: donation.type === "onetime" });
+    const data = await readStrapiJson<{ redirectURL?: string }>(response);
+    if (donation.type === "onetime") {
+      if (!data.redirectURL) {
+        showError("server", "");
+        return;
+      }
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
       rememberPaymentPage("donation");
@@ -438,11 +518,14 @@ function DonationForm({
     }
     // monthly: the donation is saved, and the donor goes on to their bank's
     // standing order, or gets its details
-    track("recurring-donation:created", { amount: donation.amount });
     clearDonationDraft();
     if (data.redirectURL) {
+      await trackBeforeLeaving("recurring-donation:created", {
+        amount: donation.amount,
+      });
       router.push(data.redirectURL);
     } else {
+      track("recurring-donation:created", { amount: donation.amount });
       setDonated(true);
     }
   };
@@ -519,10 +602,13 @@ function DonationForm({
         type="primary"
         size="lg"
         onClick={() => {
+          if (!sendOnce.begin()) return;
           trackSubmitted();
-          donate();
+          // Anything else that goes wrong, as an answer that isn't the JSON
+          // it should be: said, and sendable again only if nothing was saved
+          donate().catch((error: unknown) => showError("server", ""));
         }}
-        disabled={!canDonate}
+        disabled={!canDonate || sendOnce.sending}
         buttonType="button"
         className="mt-2"
       >

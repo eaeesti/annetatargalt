@@ -86,7 +86,9 @@ import {
   withoutNote,
 } from "@/utils/string";
 import { track } from "@/utils/analytics";
+import { typed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { uiText, wrapperName } from "@/utils/ui-text";
+import { useSendOnce } from "@/utils/use-send-once";
 import type {
   StrapiDonationSection,
   StrapiGiftForm,
@@ -111,6 +113,9 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /** The longest messages, until the backend says (see its utils/gift). */
 const MESSAGE_MAX_LENGTH = { email: 500, call: 200 };
+
+// The steps, as analytics name them
+const GIFT_STEPS = ["gift", "donation", "details"] as const;
 
 /** The step a history entry is for: 0 for one not of a step. */
 function stepOf(state: unknown): number {
@@ -388,20 +393,7 @@ export default function GiftForm({
     amount: validatePrice(String(initial.donation.amount)),
   }));
   const [stage, setStage] = useState(initial.stage);
-  // Paying is asked for once: a second click, before the page has drawn
-  // the first, finds it under way.
-  const [submitting, setSubmitting] = useState(false);
-  const submittingRef = useRef(false);
-  // Back from the bank, a page the browser kept as it was can be paid again
-  useEffect(() => {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      submittingRef.current = false;
-      setSubmitting(false);
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
+  const sendOnce = useSendOnce();
   // Kept as the visitor goes, but only once they change something. Their
   // first change to what's filled in, the terms too but not the step, is
   // the form started, once each time it's opened.
@@ -474,32 +466,121 @@ export default function GiftForm({
   // What the step still waits for, said under its button, in the order the
   // step asks: by the fields' labels (the ID code's without "(optional)",
   // "Kellelt?" without its question mark).
+  // Its analytics name too, and whether it's empty or holds something that
+  // won't do.
   const company = donation.companyDonation;
-  const needed: [boolean, string | null][][] = [
+  const needed = [
     [
-      [!gift.recipientName.trim(), texts.recipientNameText],
-      [!gift.senderName.trim(), texts.senderNameText],
+      typed(
+        "recipient_name",
+        !gift.recipientName.trim(),
+        gift.recipientName,
+        texts.recipientNameText,
+      ),
+      typed(
+        "sender_name",
+        !gift.senderName.trim(),
+        gift.senderName,
+        texts.senderNameText,
+      ),
       gift.delivery === "email"
-        ? [!validity.recipientEmail, texts.recipientEmailText]
-        : [!validatePhone(gift.recipientPhone), texts.recipientPhoneText],
-      [gift.message.length > messageMax, texts.messageText],
-      [!whenValid, gift.delivery === "call" ? texts.whenText : texts.dateText],
-      [!paperOffered, texts.wrapperText],
+        ? typed(
+            "recipient_email",
+            !validity.recipientEmail,
+            gift.recipientEmail,
+            texts.recipientEmailText,
+          )
+        : typed(
+            "recipient_phone",
+            !validatePhone(gift.recipientPhone),
+            gift.recipientPhone,
+            texts.recipientPhoneText,
+          ),
+      {
+        field: "message",
+        blocking: gift.message.length > messageMax,
+        empty: false,
+        label: texts.messageText,
+      },
+      {
+        field: "time",
+        blocking: !whenValid,
+        empty: !sendNow && !gift.sendDate,
+        label: gift.delivery === "call" ? texts.whenText : texts.dateText,
+      },
+      {
+        field: "wrapper",
+        blocking: !paperOffered,
+        empty: !gift.wrapper,
+        label: texts.wrapperText,
+      },
     ],
-    [[!validity.amount || donation.amount < minimum, section.amountText]],
     [
-      [!validity.firstName, section.firstNameText],
-      [!validity.lastName, section.lastNameText],
-      [!validity.email, section.emailText],
-      [!validity.idCode, withoutNote(section.idCodeText)],
-      [company && !validity.companyName, section.companyNameText],
-      [company && !validity.companyCode, section.companyCodeText],
-      [!donation.acceptTerms, section.termsNeededText],
+      {
+        field: "amount",
+        blocking: !validity.amount || donation.amount < minimum,
+        empty: !donation.amount,
+        label: section.amountText,
+      },
+      // Said by the cause chooser itself, not under the button
+      {
+        field: "cause",
+        blocking: donorSplit && donation.proportions.chosenKeys().length === 0,
+        empty: true,
+        label: null,
+      },
+    ],
+    [
+      typed(
+        "first_name",
+        !validity.firstName,
+        donation.firstName,
+        section.firstNameText,
+      ),
+      typed(
+        "last_name",
+        !validity.lastName,
+        donation.lastName,
+        section.lastNameText,
+      ),
+      typed("email", !validity.email, donation.email, section.emailText),
+      typed(
+        "id_code",
+        !validity.idCode,
+        donation.idCode,
+        withoutNote(section.idCodeText),
+      ),
+      typed(
+        "company_name",
+        company && !validity.companyName,
+        donation.companyName,
+        section.companyNameText,
+      ),
+      typed(
+        "company_code",
+        company && !validity.companyCode,
+        donation.companyCode,
+        section.companyCodeText,
+      ),
+      {
+        field: "terms",
+        blocking: !donation.acceptTerms,
+        empty: true,
+        label: section.termsNeededText,
+      },
     ],
   ];
-  const stillNeeded = (needed[stage] ?? []).flatMap(([missing, text]) =>
-    missing && text ? [listedLabel(text)] : [],
+  const stillNeeded = (needed[stage] ?? []).flatMap(({ blocking, label }) =>
+    blocking && label ? [listedLabel(label)] : [],
   );
+  // Leaving it is counted from its start, and while it isn't being sent
+  useWhenLeft(() => {
+    if (!started.current || sendOnce.isSending()) return;
+    track("gift-form:left", {
+      step: GIFT_STEPS[stage] ?? "details",
+      ...unfinished(needed[stage] ?? []),
+    });
+  });
 
   // Each step after the first has an entry in the browser's history, so
   // its Back goes a step back, as the form's own does, not off the form.
@@ -721,8 +802,19 @@ export default function GiftForm({
     fieldsRef.current?.focus({ preventScroll: true });
   }, [stage]);
 
+  const showError = (reason: "network" | "server", description: string) => {
+    sendOnce.end();
+    track("gift:failed", { reason });
+    setModalData({
+      icon: "error",
+      title: global.errorText ?? "Error",
+      description,
+    });
+    setModalOpen(true);
+  };
+
   const donate = async () => {
-    if (submittingRef.current) return;
+    if (sendOnce.isSending()) return;
     // A step before this one that no longer holds, as a time picked on the
     // first that has passed while the rest was filled in, or a draft's paper
     // or amount the site no longer takes: back to it, where it says so.
@@ -731,8 +823,7 @@ export default function GiftForm({
       toStep(open);
       return;
     }
-    submittingRef.current = true;
-    setSubmitting(true);
+    sendOnce.begin();
     track("gift:submitted", {
       amount: donation.amount,
       delivery: gift.delivery,
@@ -748,17 +839,6 @@ export default function GiftForm({
       company: donation.companyDonation,
       newsletter: Boolean(section.newsletterText) && donation.newsletter,
     });
-    const showError = (reason: "network" | "server", description: string) => {
-      submittingRef.current = false;
-      setSubmitting(false);
-      track("gift:failed", { reason });
-      setModalData({
-        icon: "error",
-        title: global.errorText ?? "Error",
-        description,
-      });
-      setModalOpen(true);
-    };
     let response;
     try {
       response = await makeDonationRequest({
@@ -787,6 +867,9 @@ export default function GiftForm({
       showError("server", await describeErrorResponse(response));
       return;
     }
+    // Saved: from here on, an error mustn't let it be sent again, except
+    // after Back from the bank, as it isn't paid yet
+    sendOnce.saved({ payableAgain: true });
     const data = await readStrapiJson<{ redirectURL?: string }>(response);
     if (data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
@@ -1196,7 +1279,7 @@ export default function GiftForm({
         size="lg"
         buttonType="submit"
         form={formId}
-        disabled={!stageValidity[stage] || submitting}
+        disabled={!stageValidity[stage] || sendOnce.sending}
         className="mt-2"
       >
         {stage < 2
@@ -1296,7 +1379,12 @@ export default function GiftForm({
             event.preventDefault();
             if (!stageValidity[stage]) return;
             if (stage < 2) toStep(stage + 1);
-            else donate();
+            // Anything else that goes wrong, as an answer that isn't the
+            // JSON it should be: said, and sendable again only if nothing
+            // was saved
+            else {
+              donate().catch((error: unknown) => showError("server", ""));
+            }
           }}
         >
           {stage === 0 && giftStep}
