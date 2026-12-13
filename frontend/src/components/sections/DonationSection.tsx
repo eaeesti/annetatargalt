@@ -36,7 +36,7 @@ import Proportions from "@/utils/proportions";
 import Modal from "../Modal";
 import type { ModalData } from "../Modal";
 import CompanyInput from "../elements/forms/CompanyInput";
-import { track } from "@/utils/analytics";
+import { track, trackBeforeLeaving } from "@/utils/analytics";
 import DedicationInput from "../elements/forms/DedicationInput";
 import DonationLines from "../elements/forms/DonationLines";
 import DonationOverview from "../elements/forms/DonationOverview";
@@ -438,11 +438,14 @@ function DonationForm({
     }
     // monthly: the donation is saved, and the donor goes on to their bank's
     // standing order, or gets its details
-    track("recurring-donation:created", { amount: donation.amount });
     clearDonationDraft();
     if (data.redirectURL) {
+      await trackBeforeLeaving("recurring-donation:created", {
+        amount: donation.amount,
+      });
       router.push(data.redirectURL);
     } else {
+      track("recurring-donation:created", { amount: donation.amount });
       setDonated(true);
     }
   };

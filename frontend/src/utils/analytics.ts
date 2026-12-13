@@ -155,17 +155,26 @@ type FailureReason = "network" | "server";
 
 type EventData = Record<string, string | number | boolean>;
 
-/** What Plausible's manual script takes with an event: the page's address */
-type PlausibleOptions = { u: string };
+/**
+ * What Plausible's manual script takes with an event: the page's address,
+ * and what to call once it has been sent
+ */
+type PlausibleOptions = { u: string; callback?: () => void };
 
 declare global {
   interface Window {
     plausible?: ((eventName: string, options: PlausibleOptions) => void) & {
       q?: [string, PlausibleOptions][];
+      /** Set by its script once it runs */
+      l?: boolean;
     };
-    umami?: { track: (eventName: string, data?: EventData) => void };
+    /** Its track() resolves once the event has been sent */
+    umami?: { track: (eventName: string, data?: EventData) => unknown };
   }
 }
+
+/** How long trackBeforeLeaving() holds a page up at most */
+export const LEAVING_WAIT_MS = 1000;
 
 // Umami's events from before its script ran
 const umamiQueue: [string, EventData | undefined][] = [];
@@ -176,8 +185,41 @@ export type EventArgs<E extends keyof Events> = Events[E] extends undefined
   : [Events[E]];
 
 export function track<E extends keyof Events>(name: E, ...args: EventArgs<E>) {
+  send(name, args);
+}
+
+/**
+ * track(), for an event sent just before the site sends the visitor to
+ * another one (their bank's): it resolves once the event has gone, or after
+ * LEAVING_WAIT_MS, as a page that's being left can lose what it was sending.
+ */
+export function trackBeforeLeaving<E extends keyof Events>(
+  name: E,
+  ...args: EventArgs<E>
+) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, LEAVING_WAIT_MS);
+    send(name, args, resolve);
+  });
+}
+
+/** Sends an event to both, calling onSent once both have sent it */
+function send<E extends keyof Events>(
+  name: E,
+  args: EventArgs<E>,
+  onSent?: () => void,
+) {
   if (typeof window === "undefined") return;
-  for (const old of PLAUSIBLE_EVENTS[name](...args)) sendPlausible(old);
+  const plausibleNames = PLAUSIBLE_EVENTS[name](...args);
+  // One for each of Plausible's, and one for Umami's
+  let unsent = plausibleNames.length + 1;
+  const sentOne = () => {
+    unsent -= 1;
+    if (unsent === 0) onSent?.();
+  };
+  for (const old of plausibleNames) {
+    sendPlausible(old, onSent && sentOne);
+  }
 
   // Umami's script has no queue, and won't start if window.umami is already
   // there. Deferred scripts run before the page's load event, so what comes
@@ -190,7 +232,7 @@ export function track<E extends keyof Events>(name: E, ...args: EventArgs<E>) {
       Object.entries(data).filter(([, value]) => value !== undefined),
     );
   if (window.umami) {
-    window.umami.track(name, props);
+    Promise.resolve(window.umami.track(name, props)).then(sentOne, sentOne);
   } else if (document.readyState !== "complete") {
     if (umamiQueue.length === 0) {
       window.addEventListener(
@@ -204,6 +246,8 @@ export function track<E extends keyof Events>(name: E, ...args: EventArgs<E>) {
       );
     }
     umamiQueue.push([name, props]);
+  } else {
+    sentOne();
   }
 }
 
@@ -213,7 +257,7 @@ export function trackPageview() {
   sendPlausible("pageview");
 }
 
-function sendPlausible(eventName: string) {
+function sendPlausible(eventName: string, callback?: () => void) {
   // Plausible's script is deferred, so events from a page that has only just
   // loaded (the thank-you page, a 404) can come before it. They wait in the
   // queue it sends when it starts.
@@ -223,7 +267,13 @@ function sendPlausible(eventName: string) {
       void queue.push([queued, options]),
     { q: queue },
   );
-  window.plausible(eventName, { u: analyticsUrl(location.href) });
+  const u = analyticsUrl(location.href);
+  window.plausible(eventName, callback ? { u, callback } : { u });
+  // After the page's load event, a script that hasn't run was blocked or
+  // switched off, and won't call back.
+  if (callback && document.readyState === "complete" && !window.plausible.l) {
+    callback();
+  }
 }
 
 /**
