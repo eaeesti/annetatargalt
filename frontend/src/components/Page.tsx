@@ -39,8 +39,10 @@ export default function Page({ page, global, entity, languages }: PageProps) {
         closeText={global.closeText}
       />
       <Navbar global={global} languages={languages} hideCta={hasDonationForm} />
-      {/* A column, as the page's body is, so the sections sit as before. */}
-      <main id="main" tabIndex={-1} className="flex flex-col outline-none">
+      {/* A column, as the page's body is, so the sections sit as before, and
+          as tall as the window leaves it: a short page's footer stays at the
+          bottom, with a section that grows (a loader, say) filling the rest. */}
+      <main id="main" tabIndex={-1} className="flex grow flex-col outline-none">
         {page?.sections?.map((section) => (
           <Section
             // Ids count per kind of section, so two kinds can share one.
