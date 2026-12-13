@@ -19,6 +19,7 @@ export const PLAUSIBLE_EVENTS: {
   "donation-split:changed": () => [],
   "donation-form:step-opened": ({ step }) => [`donation-${step}-stage`],
   "donation-form:went-back": () => [],
+  "donation-form:left": () => [],
   "donation:submitted": () => ["donation-clicked"],
   "donation:failed": () => ["donation-error"],
   "recurring-donation:created": () => ["donation-recurring-created"],
@@ -27,6 +28,7 @@ export const PLAUSIBLE_EVENTS: {
 
   "gift-form:started": () => [],
   "gift-form:step-opened": () => [],
+  "gift-form:left": () => [],
   "gift-preview:opened": () => [],
   "gift:submitted": () => [],
   "gift:failed": () => [],

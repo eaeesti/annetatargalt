@@ -54,6 +54,11 @@ export interface Events {
   "donation-form:step-opened": { step: "info"; type: DonationType };
   /** Back from the details to the first step, any way: a button, the browser's */
   "donation-form:went-back": undefined;
+  /**
+   * Switched away from or closed, started and not sent (they may yet come
+   * back to it): the step it was on, and what that still waited for.
+   */
+  "donation-form:left": { step: "donation" | "info" } & Unfinished;
   "donation:submitted": {
     type: DonationType;
     /** All of it, support for the platform included */
@@ -107,6 +112,11 @@ export interface Events {
   "gift-form:started": undefined;
   /** A step after the first: the donation, then the donor's details */
   "gift-form:step-opened": { step: "donation" | "details" };
+  /**
+   * Switched away from or closed, started and not sent (they may yet come
+   * back to it): the step it was on, and what that still waited for.
+   */
+  "gift-form:left": { step: "gift" | "donation" | "details" } & Unfinished;
   /** The preview, opened over the form on a narrow screen */
   "gift-preview:opened": undefined;
   "gift:submitted": {
@@ -152,6 +162,13 @@ export interface Events {
 
 /** "network" when no answer came, "server" when the answer was an error */
 type FailureReason = "network" | "server";
+
+/**
+ * A step's fields that still hold it up, by their names in analytics, comma
+ * separated, or "none": those not given yet, and those given that won't do
+ * (utils/unfinished.ts)
+ */
+type Unfinished = { missing: string; invalid: string };
 
 type EventData = Record<string, string | number | boolean>;
 

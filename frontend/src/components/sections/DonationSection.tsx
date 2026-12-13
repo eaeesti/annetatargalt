@@ -21,6 +21,7 @@ import BankChooser from "../elements/forms/BankChooser";
 import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
+import { type Needed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { classes } from "@/utils/react";
 import { useInBrowser } from "@/utils/use-in-browser";
 import {
@@ -255,21 +256,83 @@ function DonationForm({
   // bank and the terms in words of their own.
   const company = donation.companyDonation;
   const dedication = donation.type === "onetime" && donation.dedicateDonation;
-  const needed: [boolean, string | null][] = [
-    [!validity.firstName, props.firstNameText],
-    [!validity.lastName, props.lastNameText],
-    [!validity.email, props.emailText],
-    [!validity.idCode, withoutNote(props.idCodeText)],
-    [company && !validity.companyName, props.companyNameText],
-    [company && !validity.companyCode, props.companyCodeText],
-    [dedication && !validity.dedicationName, props.dedicationNameText],
-    [dedication && !validity.dedicationEmail, props.dedicationEmailText],
-    [donation.type === "recurring" && !donation.bank, props.bankNeededText],
-    [!donation.acceptTerms, props.termsNeededText],
+  // A field typed in: empty, or holding something that won't do
+  const typed = (
+    field: string,
+    key: keyof typeof validity,
+    value: string,
+    label: string | null,
+    asked = true,
+  ): Needed => ({
+    field,
+    blocking: asked && !validity[key],
+    empty: !value.trim(),
+    label,
+  });
+  const needed: Needed[] = [
+    typed("first_name", "firstName", donation.firstName, props.firstNameText),
+    typed("last_name", "lastName", donation.lastName, props.lastNameText),
+    typed("email", "email", donation.email, props.emailText),
+    typed("id_code", "idCode", donation.idCode, withoutNote(props.idCodeText)),
+    typed(
+      "company_name",
+      "companyName",
+      donation.companyName,
+      props.companyNameText,
+      company,
+    ),
+    typed(
+      "company_code",
+      "companyCode",
+      donation.companyCode,
+      props.companyCodeText,
+      company,
+    ),
+    typed(
+      "dedication_name",
+      "dedicationName",
+      donation.dedicationName,
+      props.dedicationNameText,
+      dedication,
+    ),
+    typed(
+      "dedication_email",
+      "dedicationEmail",
+      donation.dedicationEmail,
+      props.dedicationEmailText,
+      dedication,
+    ),
+    {
+      field: "bank",
+      blocking: donation.type === "recurring" && !donation.bank,
+      empty: true,
+      label: props.bankNeededText,
+    },
+    {
+      field: "terms",
+      blocking: !donation.acceptTerms,
+      empty: true,
+      label: props.termsNeededText,
+    },
   ];
-  const stillNeeded = needed.flatMap(([missing, text]) =>
-    missing && text ? [text] : [],
+  const stillNeeded = needed.flatMap(({ blocking, label }) =>
+    blocking && label ? [label] : [],
   );
+  // The first step's, for analytics only: its Next says nothing under it.
+  const neededFirst: Needed[] = [
+    {
+      field: "amount",
+      blocking: !validity.amount,
+      empty: !donation.amount,
+      label: null,
+    },
+    {
+      field: "cause",
+      blocking: donation.proportions.chosenKeys().length === 0,
+      empty: true,
+      label: null,
+    },
+  ];
 
   // Two steps: the amount and where it goes, then details and paying. (A
   // draft from when there were more steps picks up on the last.)
@@ -295,11 +358,20 @@ function DonationForm({
   // Started: the visitor's first change, or Next (a link can choose it all),
   // once each time the form opens.
   const started = useRef(false);
+  // Started and not yet sent
+  const [unsent, setUnsent] = useState(false);
   const start = () => {
     if (started.current) return;
     started.current = true;
+    setUnsent(true);
     track("donation-form:started", { from_link: fromLink });
   };
+  useWhenLeft(unsent && !donated, () => {
+    track("donation-form:left", {
+      step: stage === 0 ? "donation" : "info",
+      ...unfinished(stage === 0 ? neededFirst : needed),
+    });
+  });
   const openedAs = useRef<string | null>(null);
   useEffect(() => {
     openedAs.current ??= draftJson;
@@ -407,6 +479,7 @@ function DonationForm({
 
     const showError = (reason: "network" | "server", description: string) => {
       track("donation:failed", { type: donation.type, reason });
+      setUnsent(true);
       showModal({
         icon: "error",
         title: props.global.errorText ?? "Error",
@@ -523,6 +596,7 @@ function DonationForm({
         size="lg"
         onClick={() => {
           trackSubmitted();
+          setUnsent(false);
           donate();
         }}
         disabled={!canDonate}

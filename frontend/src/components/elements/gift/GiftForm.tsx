@@ -86,6 +86,7 @@ import {
   withoutNote,
 } from "@/utils/string";
 import { track } from "@/utils/analytics";
+import { type Needed, unfinished, useWhenLeft } from "@/utils/unfinished";
 import { uiText, wrapperName } from "@/utils/ui-text";
 import type {
   StrapiDonationSection,
@@ -111,6 +112,9 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /** The longest messages, until the backend says (see its utils/gift). */
 const MESSAGE_MAX_LENGTH = { email: 500, call: 200 };
+
+// The steps, as analytics name them
+const GIFT_STEPS = ["gift", "donation", "details"] as const;
 
 /** The step a history entry is for: 0 for one not of a step. */
 function stepOf(state: unknown): number {
@@ -408,6 +412,8 @@ export default function GiftForm({
   const keptDraft = useRef<string | null>(null);
   const filledIn = useRef<string | null>(null);
   const started = useRef(false);
+  // Started: from then on, until it's sent, leaving it is counted
+  const [unsent, setUnsent] = useState(false);
   useEffect(() => {
     const draft = {
       stage,
@@ -424,6 +430,7 @@ export default function GiftForm({
     if (filledIn.current !== null && filled !== filledIn.current) {
       if (!started.current) {
         started.current = true;
+        setUnsent(true);
         track("gift-form:started");
       }
     }
@@ -474,32 +481,125 @@ export default function GiftForm({
   // What the step still waits for, said under its button, in the order the
   // step asks: by the fields' labels (the ID code's without "(optional)",
   // "Kellelt?" without its question mark).
+  // Its analytics name too, and whether it's empty or holds something that
+  // won't do.
   const company = donation.companyDonation;
-  const needed: [boolean, string | null][][] = [
+  const need = (
+    field: string,
+    blocking: boolean,
+    value: string,
+    label: string | null,
+  ): Needed => ({ field, blocking, empty: !value.trim(), label });
+  const needed: Needed[][] = [
     [
-      [!gift.recipientName.trim(), texts.recipientNameText],
-      [!gift.senderName.trim(), texts.senderNameText],
+      need(
+        "recipient_name",
+        !gift.recipientName.trim(),
+        gift.recipientName,
+        texts.recipientNameText,
+      ),
+      need(
+        "sender_name",
+        !gift.senderName.trim(),
+        gift.senderName,
+        texts.senderNameText,
+      ),
       gift.delivery === "email"
-        ? [!validity.recipientEmail, texts.recipientEmailText]
-        : [!validatePhone(gift.recipientPhone), texts.recipientPhoneText],
-      [gift.message.length > messageMax, texts.messageText],
-      [!whenValid, gift.delivery === "call" ? texts.whenText : texts.dateText],
-      [!paperOffered, texts.wrapperText],
+        ? need(
+            "recipient_email",
+            !validity.recipientEmail,
+            gift.recipientEmail,
+            texts.recipientEmailText,
+          )
+        : need(
+            "recipient_phone",
+            !validatePhone(gift.recipientPhone),
+            gift.recipientPhone,
+            texts.recipientPhoneText,
+          ),
+      {
+        field: "message",
+        blocking: gift.message.length > messageMax,
+        empty: false,
+        label: texts.messageText,
+      },
+      {
+        field: "time",
+        blocking: !whenValid,
+        empty: false,
+        label: gift.delivery === "call" ? texts.whenText : texts.dateText,
+      },
+      {
+        field: "wrapper",
+        blocking: !paperOffered,
+        empty: false,
+        label: texts.wrapperText,
+      },
     ],
-    [[!validity.amount || donation.amount < minimum, section.amountText]],
     [
-      [!validity.firstName, section.firstNameText],
-      [!validity.lastName, section.lastNameText],
-      [!validity.email, section.emailText],
-      [!validity.idCode, withoutNote(section.idCodeText)],
-      [company && !validity.companyName, section.companyNameText],
-      [company && !validity.companyCode, section.companyCodeText],
-      [!donation.acceptTerms, section.termsNeededText],
+      {
+        field: "amount",
+        blocking: !validity.amount || donation.amount < minimum,
+        empty: !donation.amount,
+        label: section.amountText,
+      },
+      // Said by the cause chooser itself, not under the button
+      {
+        field: "cause",
+        blocking: donorSplit && donation.proportions.chosenKeys().length === 0,
+        empty: true,
+        label: null,
+      },
+    ],
+    [
+      need(
+        "first_name",
+        !validity.firstName,
+        donation.firstName,
+        section.firstNameText,
+      ),
+      need(
+        "last_name",
+        !validity.lastName,
+        donation.lastName,
+        section.lastNameText,
+      ),
+      need("email", !validity.email, donation.email, section.emailText),
+      need(
+        "id_code",
+        !validity.idCode,
+        donation.idCode,
+        withoutNote(section.idCodeText),
+      ),
+      need(
+        "company_name",
+        company && !validity.companyName,
+        donation.companyName,
+        section.companyNameText,
+      ),
+      need(
+        "company_code",
+        company && !validity.companyCode,
+        donation.companyCode,
+        section.companyCodeText,
+      ),
+      {
+        field: "terms",
+        blocking: !donation.acceptTerms,
+        empty: true,
+        label: section.termsNeededText,
+      },
     ],
   ];
-  const stillNeeded = (needed[stage] ?? []).flatMap(([missing, text]) =>
-    missing && text ? [listedLabel(text)] : [],
+  const stillNeeded = (needed[stage] ?? []).flatMap(({ blocking, label }) =>
+    blocking && label ? [listedLabel(label)] : [],
   );
+  useWhenLeft(unsent && !submitting, () => {
+    track("gift-form:left", {
+      step: GIFT_STEPS[stage] ?? "details",
+      ...unfinished(needed[stage] ?? []),
+    });
+  });
 
   // Each step after the first has an entry in the browser's history, so
   // its Back goes a step back, as the form's own does, not off the form.
