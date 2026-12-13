@@ -12,6 +12,16 @@ export interface Needed {
   label: string | null;
 }
 
+/** A field typed in, empty while it holds only spaces */
+export function typed(
+  field: string,
+  blocking: boolean,
+  value: string,
+  label: string | null,
+): Needed {
+  return { field, blocking, empty: !value.trim(), label };
+}
+
 /**
  * What a step still waits for, by its fields' analytics names, comma
  * separated in the order the step asks ("none" for none): those not given
@@ -27,9 +37,11 @@ export function unfinished(needed: Needed[]) {
 }
 
 /**
- * Calls report when the visitor switches away from the page or closes it,
- * the last moment a phone's browser surely lets it send anything: once each
- * time active turns true, which is while a form is started and not sent.
+ * Calls report each time the visitor switches away from the page or closes
+ * it, while active (a form started and not sent). Switching away is the
+ * last moment a phone's browser surely lets a page send anything, so it
+ * can't wait to see whether they come back: one who does, and leaves again,
+ * is reported again, and a visit's last report is where it was left.
  */
 export function useWhenLeft(active: boolean, report: () => void) {
   const latest = useRef(report);
@@ -39,9 +51,7 @@ export function useWhenLeft(active: boolean, report: () => void) {
   useEffect(() => {
     if (!active) return;
     const onHidden = () => {
-      if (document.visibilityState !== "hidden") return;
-      document.removeEventListener("visibilitychange", onHidden);
-      latest.current();
+      if (document.visibilityState === "hidden") latest.current();
     };
     document.addEventListener("visibilitychange", onHidden);
     return () => document.removeEventListener("visibilitychange", onHidden);

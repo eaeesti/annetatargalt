@@ -288,6 +288,25 @@ describe("trackBeforeLeaving", () => {
     expect(isDone()).toBe(true);
   });
 
+  it("resolves for an event from before the page loaded once it's sent", async () => {
+    stubBrowser({ loaded: false, scripts: false });
+    const isDone = settled(
+      trackBeforeLeaving("recurring-donation:created", { amount: 20 }),
+    );
+    window.plausible = Object.assign(window.plausible ?? plausible, {
+      l: true,
+    });
+    window.plausible.q?.[0]?.[1].callback?.();
+
+    window.umami = umami;
+    for (const listener of onLoad) listener();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(umami.track).toHaveBeenCalledWith("recurring-donation:created", {
+      amount: 20,
+    });
+    expect(isDone()).toBe(true);
+  });
+
   it("doesn't wait for a Plausible that was blocked", async () => {
     stubBrowser({ loaded: true, scripts: false });
     window.umami = umami;

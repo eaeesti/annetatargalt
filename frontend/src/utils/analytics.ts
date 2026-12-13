@@ -193,8 +193,9 @@ declare global {
 /** How long trackBeforeLeaving() holds a page up at most */
 export const LEAVING_WAIT_MS = 1000;
 
-// Umami's events from before its script ran
-const umamiQueue: [string, EventData | undefined][] = [];
+// Umami's events from before its script ran, each with what to call once
+// it's sent
+const umamiQueue: [string, EventData | undefined, () => void][] = [];
 
 /** What track() takes after an event's name: its properties, or nothing for events without any */
 export type EventArgs<E extends keyof Events> = Events[E] extends undefined
@@ -249,23 +250,34 @@ function send<E extends keyof Events>(
       Object.entries(data).filter(([, value]) => value !== undefined),
     );
   if (window.umami) {
-    Promise.resolve(window.umami.track(name, props)).then(sentOne, sentOne);
+    sendUmami(name, props, sentOne);
   } else if (document.readyState !== "complete") {
     if (umamiQueue.length === 0) {
       window.addEventListener(
         "load",
         () => {
-          for (const [queued, queuedData] of umamiQueue.splice(0)) {
-            window.umami?.track(queued, queuedData);
-          }
+          for (const queued of umamiQueue.splice(0)) sendUmami(...queued);
         },
         { once: true },
       );
     }
-    umamiQueue.push([name, props]);
+    umamiQueue.push([name, props, sentOne]);
   } else {
     sentOne();
   }
+}
+
+/** Calls sent once it's sent, or at once if Umami isn't there to send it */
+function sendUmami(
+  name: string,
+  data: EventData | undefined,
+  sent: () => void,
+) {
+  if (!window.umami) {
+    sent();
+    return;
+  }
+  Promise.resolve(window.umami.track(name, data)).then(sent, sent);
 }
 
 /** Counts a pageview in Plausible. Umami's tracker counts its own. */

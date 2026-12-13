@@ -86,7 +86,12 @@ import {
   withoutNote,
 } from "@/utils/string";
 import { track } from "@/utils/analytics";
-import { type Needed, unfinished, useWhenLeft } from "@/utils/unfinished";
+import {
+  type Needed,
+  typed,
+  unfinished,
+  useWhenLeft,
+} from "@/utils/unfinished";
 import { uiText, wrapperName } from "@/utils/ui-text";
 import type {
   StrapiDonationSection,
@@ -412,8 +417,7 @@ export default function GiftForm({
   const keptDraft = useRef<string | null>(null);
   const filledIn = useRef<string | null>(null);
   const started = useRef(false);
-  // Started: from then on, until it's sent, leaving it is counted
-  const [unsent, setUnsent] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
   useEffect(() => {
     const draft = {
       stage,
@@ -430,7 +434,7 @@ export default function GiftForm({
     if (filledIn.current !== null && filled !== filledIn.current) {
       if (!started.current) {
         started.current = true;
-        setUnsent(true);
+        setHasStarted(true);
         track("gift-form:started");
       }
     }
@@ -484,34 +488,28 @@ export default function GiftForm({
   // Its analytics name too, and whether it's empty or holds something that
   // won't do.
   const company = donation.companyDonation;
-  const need = (
-    field: string,
-    blocking: boolean,
-    value: string,
-    label: string | null,
-  ): Needed => ({ field, blocking, empty: !value.trim(), label });
   const needed: Needed[][] = [
     [
-      need(
+      typed(
         "recipient_name",
         !gift.recipientName.trim(),
         gift.recipientName,
         texts.recipientNameText,
       ),
-      need(
+      typed(
         "sender_name",
         !gift.senderName.trim(),
         gift.senderName,
         texts.senderNameText,
       ),
       gift.delivery === "email"
-        ? need(
+        ? typed(
             "recipient_email",
             !validity.recipientEmail,
             gift.recipientEmail,
             texts.recipientEmailText,
           )
-        : need(
+        : typed(
             "recipient_phone",
             !validatePhone(gift.recipientPhone),
             gift.recipientPhone,
@@ -526,13 +524,13 @@ export default function GiftForm({
       {
         field: "time",
         blocking: !whenValid,
-        empty: false,
+        empty: !sendNow && !gift.sendDate,
         label: gift.delivery === "call" ? texts.whenText : texts.dateText,
       },
       {
         field: "wrapper",
         blocking: !paperOffered,
-        empty: false,
+        empty: !gift.wrapper,
         label: texts.wrapperText,
       },
     ],
@@ -552,32 +550,32 @@ export default function GiftForm({
       },
     ],
     [
-      need(
+      typed(
         "first_name",
         !validity.firstName,
         donation.firstName,
         section.firstNameText,
       ),
-      need(
+      typed(
         "last_name",
         !validity.lastName,
         donation.lastName,
         section.lastNameText,
       ),
-      need("email", !validity.email, donation.email, section.emailText),
-      need(
+      typed("email", !validity.email, donation.email, section.emailText),
+      typed(
         "id_code",
         !validity.idCode,
         donation.idCode,
         withoutNote(section.idCodeText),
       ),
-      need(
+      typed(
         "company_name",
         company && !validity.companyName,
         donation.companyName,
         section.companyNameText,
       ),
-      need(
+      typed(
         "company_code",
         company && !validity.companyCode,
         donation.companyCode,
@@ -594,7 +592,8 @@ export default function GiftForm({
   const stillNeeded = (needed[stage] ?? []).flatMap(({ blocking, label }) =>
     blocking && label ? [listedLabel(label)] : [],
   );
-  useWhenLeft(unsent && !submitting, () => {
+  // Leaving it is counted from its start, and while it isn't being sent
+  useWhenLeft(hasStarted && !submitting, () => {
     track("gift-form:left", {
       step: GIFT_STEPS[stage] ?? "details",
       ...unfinished(needed[stage] ?? []),

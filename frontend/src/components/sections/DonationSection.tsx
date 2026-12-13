@@ -21,7 +21,12 @@ import BankChooser from "../elements/forms/BankChooser";
 import Markdown from "../elements/Markdown";
 import TintedImage from "../elements/TintedImage";
 import { format, withoutNote } from "@/utils/string";
-import { type Needed, unfinished, useWhenLeft } from "@/utils/unfinished";
+import {
+  type Needed,
+  typed,
+  unfinished,
+  useWhenLeft,
+} from "@/utils/unfinished";
 import { classes } from "@/utils/react";
 import { useInBrowser } from "@/utils/use-in-browser";
 import {
@@ -256,51 +261,49 @@ function DonationForm({
   // bank and the terms in words of their own.
   const company = donation.companyDonation;
   const dedication = donation.type === "onetime" && donation.dedicateDonation;
-  // A field typed in: empty, or holding something that won't do
-  const typed = (
-    field: string,
-    key: keyof typeof validity,
-    value: string,
-    label: string | null,
-    asked = true,
-  ): Needed => ({
-    field,
-    blocking: asked && !validity[key],
-    empty: !value.trim(),
-    label,
-  });
   const needed: Needed[] = [
-    typed("first_name", "firstName", donation.firstName, props.firstNameText),
-    typed("last_name", "lastName", donation.lastName, props.lastNameText),
-    typed("email", "email", donation.email, props.emailText),
-    typed("id_code", "idCode", donation.idCode, withoutNote(props.idCodeText)),
+    typed(
+      "first_name",
+      !validity.firstName,
+      donation.firstName,
+      props.firstNameText,
+    ),
+    typed(
+      "last_name",
+      !validity.lastName,
+      donation.lastName,
+      props.lastNameText,
+    ),
+    typed("email", !validity.email, donation.email, props.emailText),
+    typed(
+      "id_code",
+      !validity.idCode,
+      donation.idCode,
+      withoutNote(props.idCodeText),
+    ),
     typed(
       "company_name",
-      "companyName",
+      company && !validity.companyName,
       donation.companyName,
       props.companyNameText,
-      company,
     ),
     typed(
       "company_code",
-      "companyCode",
+      company && !validity.companyCode,
       donation.companyCode,
       props.companyCodeText,
-      company,
     ),
     typed(
       "dedication_name",
-      "dedicationName",
+      dedication && !validity.dedicationName,
       donation.dedicationName,
       props.dedicationNameText,
-      dedication,
     ),
     typed(
       "dedication_email",
-      "dedicationEmail",
+      dedication && !validity.dedicationEmail,
       donation.dedicationEmail,
       props.dedicationEmailText,
-      dedication,
     ),
     {
       field: "bank",
@@ -318,22 +321,6 @@ function DonationForm({
   const stillNeeded = needed.flatMap(({ blocking, label }) =>
     blocking && label ? [label] : [],
   );
-  // The first step's, for analytics only: its Next says nothing under it.
-  const neededFirst: Needed[] = [
-    {
-      field: "amount",
-      blocking: !validity.amount,
-      empty: !donation.amount,
-      label: null,
-    },
-    {
-      field: "cause",
-      blocking: donation.proportions.chosenKeys().length === 0,
-      empty: true,
-      label: null,
-    },
-  ];
-
   // Two steps: the amount and where it goes, then details and paying. (A
   // draft from when there were more steps picks up on the last.)
   const lastStage = 1;
@@ -358,15 +345,45 @@ function DonationForm({
   // Started: the visitor's first change, or Next (a link can choose it all),
   // once each time the form opens.
   const started = useRef(false);
-  // Started and not yet sent
-  const [unsent, setUnsent] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
   const start = () => {
     if (started.current) return;
     started.current = true;
-    setUnsent(true);
+    setHasStarted(true);
     track("donation-form:started", { from_link: fromLink });
   };
-  useWhenLeft(unsent && !donated, () => {
+  // Donate is asked for once: a second click, before the first has had its
+  // answer, finds it under way.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const stopSending = () => {
+    sendingRef.current = false;
+    setSending(false);
+  };
+  // Back from the bank, a page the browser kept as it was can be sent again
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) stopSending();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+  useWhenLeft(hasStarted && !sending && !donated, () => {
+    // The first step's Next says nothing under it: these are for this alone.
+    const neededFirst: Needed[] = [
+      {
+        field: "amount",
+        blocking: !validity.amount,
+        empty: !donation.amount,
+        label: null,
+      },
+      {
+        field: "cause",
+        blocking: donation.proportions.chosenKeys().length === 0,
+        empty: true,
+        label: null,
+      },
+    ];
     track("donation-form:left", {
       step: stage === 0 ? "donation" : "info",
       ...unfinished(stage === 0 ? neededFirst : needed),
@@ -479,7 +496,7 @@ function DonationForm({
 
     const showError = (reason: "network" | "server", description: string) => {
       track("donation:failed", { type: donation.type, reason });
-      setUnsent(true);
+      stopSending();
       showModal({
         icon: "error",
         title: props.global.errorText ?? "Error",
@@ -501,7 +518,14 @@ function DonationForm({
       return;
     }
 
-    const data = await readStrapiJson<{ redirectURL: string }>(response);
+    let data;
+    try {
+      data = await readStrapiJson<{ redirectURL: string }>(response);
+    } catch (error) {
+      // An answer that isn't the JSON it should be
+      showError("server", String(error));
+      return;
+    }
     if (donation.type === "onetime" && data.redirectURL) {
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
@@ -595,11 +619,13 @@ function DonationForm({
         type="primary"
         size="lg"
         onClick={() => {
+          if (sendingRef.current) return;
+          sendingRef.current = true;
+          setSending(true);
           trackSubmitted();
-          setUnsent(false);
           donate();
         }}
-        disabled={!canDonate}
+        disabled={!canDonate || sending}
         buttonType="button"
         className="mt-2"
       >
