@@ -29,6 +29,7 @@ import {
 } from "@/utils/unfinished";
 import { classes } from "@/utils/react";
 import { useInBrowser } from "@/utils/use-in-browser";
+import { useSendOnce } from "@/utils/use-send-once";
 import {
   ArrowLeftIcon,
   GiftIcon,
@@ -345,30 +346,15 @@ function DonationForm({
   // Started: the visitor's first change, or Next (a link can choose it all),
   // once each time the form opens.
   const started = useRef(false);
-  const [hasStarted, setHasStarted] = useState(false);
   const start = () => {
     if (started.current) return;
     started.current = true;
-    setHasStarted(true);
     track("donation-form:started", { from_link: fromLink });
   };
-  // Donate is asked for once: a second click, before the first has had its
-  // answer, finds it under way.
-  const [sending, setSending] = useState(false);
-  const sendingRef = useRef(false);
-  const stopSending = () => {
-    sendingRef.current = false;
-    setSending(false);
-  };
-  // Back from the bank, a page the browser kept as it was can be sent again
-  useEffect(() => {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) stopSending();
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
-  useWhenLeft(hasStarted && !sending && !donated, () => {
+  const sendOnce = useSendOnce();
+  // Leaving it is counted from its start, and while it isn't being sent
+  useWhenLeft(() => {
+    if (!started.current || sendOnce.isSending() || donated) return;
     // The first step's Next says nothing under it: these are for this alone.
     const neededFirst: Needed[] = [
       {
@@ -460,6 +446,16 @@ function DonationForm({
       locale,
     );
 
+  const showError = (reason: "network" | "server", description: string) => {
+    track("donation:failed", { type: donation.type, reason });
+    sendOnce.end();
+    showModal({
+      icon: "error",
+      title: props.global.errorText ?? "Error",
+      description,
+    });
+  };
+
   const donate = async () => {
     const donationData: Record<string, unknown> = {
       type: donation.type,
@@ -494,16 +490,6 @@ function DonationForm({
       donationData.dedicationMessage = donation.dedicationMessage;
     }
 
-    const showError = (reason: "network" | "server", description: string) => {
-      track("donation:failed", { type: donation.type, reason });
-      stopSending();
-      showModal({
-        icon: "error",
-        title: props.global.errorText ?? "Error",
-        description,
-      });
-    };
-
     let response;
     try {
       response = await makeDonationRequest(donationData);
@@ -518,15 +504,12 @@ function DonationForm({
       return;
     }
 
-    let data;
-    try {
-      data = await readStrapiJson<{ redirectURL: string }>(response);
-    } catch (error) {
-      // An answer that isn't the JSON it should be
-      showError("server", String(error));
-      return;
-    }
-    if (donation.type === "onetime" && data.redirectURL) {
+    const data = await readStrapiJson<{ redirectURL?: string }>(response);
+    if (donation.type === "onetime") {
+      if (!data.redirectURL) {
+        showError("server", "");
+        return;
+      }
       // the draft stays until the thank-you page, in case the payment
       // doesn't go through
       rememberPaymentPage("donation");
@@ -619,13 +602,15 @@ function DonationForm({
         type="primary"
         size="lg"
         onClick={() => {
-          if (sendingRef.current) return;
-          sendingRef.current = true;
-          setSending(true);
+          if (!sendOnce.begin()) return;
           trackSubmitted();
-          donate();
+          // Anything else that goes wrong: an answer that isn't the JSON it
+          // should be, say. The form can be sent again.
+          donate().catch((error: unknown) =>
+            showError("server", String(error)),
+          );
         }}
-        disabled={!canDonate || sending}
+        disabled={!canDonate || sendOnce.sending}
         buttonType="button"
         className="mt-2"
       >

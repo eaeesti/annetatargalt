@@ -93,6 +93,7 @@ import {
   useWhenLeft,
 } from "@/utils/unfinished";
 import { uiText, wrapperName } from "@/utils/ui-text";
+import { useSendOnce } from "@/utils/use-send-once";
 import type {
   StrapiDonationSection,
   StrapiGiftForm,
@@ -397,27 +398,13 @@ export default function GiftForm({
     amount: validatePrice(String(initial.donation.amount)),
   }));
   const [stage, setStage] = useState(initial.stage);
-  // Paying is asked for once: a second click, before the page has drawn
-  // the first, finds it under way.
-  const [submitting, setSubmitting] = useState(false);
-  const submittingRef = useRef(false);
-  // Back from the bank, a page the browser kept as it was can be paid again
-  useEffect(() => {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      submittingRef.current = false;
-      setSubmitting(false);
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
+  const sendOnce = useSendOnce();
   // Kept as the visitor goes, but only once they change something. Their
   // first change to what's filled in, the terms too but not the step, is
   // the form started, once each time it's opened.
   const keptDraft = useRef<string | null>(null);
   const filledIn = useRef<string | null>(null);
   const started = useRef(false);
-  const [hasStarted, setHasStarted] = useState(false);
   useEffect(() => {
     const draft = {
       stage,
@@ -434,7 +421,6 @@ export default function GiftForm({
     if (filledIn.current !== null && filled !== filledIn.current) {
       if (!started.current) {
         started.current = true;
-        setHasStarted(true);
         track("gift-form:started");
       }
     }
@@ -593,7 +579,8 @@ export default function GiftForm({
     blocking && label ? [listedLabel(label)] : [],
   );
   // Leaving it is counted from its start, and while it isn't being sent
-  useWhenLeft(hasStarted && !submitting, () => {
+  useWhenLeft(() => {
+    if (!started.current || sendOnce.isSending()) return;
     track("gift-form:left", {
       step: GIFT_STEPS[stage] ?? "details",
       ...unfinished(needed[stage] ?? []),
@@ -820,8 +807,19 @@ export default function GiftForm({
     fieldsRef.current?.focus({ preventScroll: true });
   }, [stage]);
 
+  const showError = (reason: "network" | "server", description: string) => {
+    sendOnce.end();
+    track("gift:failed", { reason });
+    setModalData({
+      icon: "error",
+      title: global.errorText ?? "Error",
+      description,
+    });
+    setModalOpen(true);
+  };
+
   const donate = async () => {
-    if (submittingRef.current) return;
+    if (sendOnce.isSending()) return;
     // A step before this one that no longer holds, as a time picked on the
     // first that has passed while the rest was filled in, or a draft's paper
     // or amount the site no longer takes: back to it, where it says so.
@@ -830,8 +828,7 @@ export default function GiftForm({
       toStep(open);
       return;
     }
-    submittingRef.current = true;
-    setSubmitting(true);
+    sendOnce.begin();
     track("gift:submitted", {
       amount: donation.amount,
       delivery: gift.delivery,
@@ -847,17 +844,6 @@ export default function GiftForm({
       company: donation.companyDonation,
       newsletter: Boolean(section.newsletterText) && donation.newsletter,
     });
-    const showError = (reason: "network" | "server", description: string) => {
-      submittingRef.current = false;
-      setSubmitting(false);
-      track("gift:failed", { reason });
-      setModalData({
-        icon: "error",
-        title: global.errorText ?? "Error",
-        description,
-      });
-      setModalOpen(true);
-    };
     let response;
     try {
       response = await makeDonationRequest({
@@ -1295,7 +1281,7 @@ export default function GiftForm({
         size="lg"
         buttonType="submit"
         form={formId}
-        disabled={!stageValidity[stage] || submitting}
+        disabled={!stageValidity[stage] || sendOnce.sending}
         className="mt-2"
       >
         {stage < 2
@@ -1395,7 +1381,13 @@ export default function GiftForm({
             event.preventDefault();
             if (!stageValidity[stage]) return;
             if (stage < 2) toStep(stage + 1);
-            else donate();
+            // Anything else that goes wrong: an answer that isn't the JSON
+            // it should be, say. The form can be sent again.
+            else {
+              donate().catch((error: unknown) =>
+                showError("server", String(error)),
+              );
+            }
           }}
         >
           {stage === 0 && giftStep}

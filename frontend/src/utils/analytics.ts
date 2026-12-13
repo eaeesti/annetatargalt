@@ -216,8 +216,11 @@ export function trackBeforeLeaving<E extends keyof Events>(
   ...args: EventArgs<E>
 ) {
   return new Promise<void>((resolve) => {
-    setTimeout(resolve, LEAVING_WAIT_MS);
-    send(name, args, resolve);
+    const timer = setTimeout(resolve, LEAVING_WAIT_MS);
+    send(name, args, () => {
+      clearTimeout(timer);
+      resolve();
+    });
   });
 }
 

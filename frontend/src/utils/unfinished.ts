@@ -38,22 +38,27 @@ export function unfinished(needed: Needed[]) {
 
 /**
  * Calls report each time the visitor switches away from the page or closes
- * it, while active (a form started and not sent). Switching away is the
- * last moment a phone's browser surely lets a page send anything, so it
- * can't wait to see whether they come back: one who does, and leaves again,
- * is reported again, and a visit's last report is where it was left.
+ * it, and when they go on to another of the site's pages; report itself
+ * decides whether there's anything to say (a form started and not sent).
+ * Switching away is the last moment a phone's browser surely lets a page
+ * send anything, so it can't wait to see whether they come back: one who
+ * does, and leaves again, is reported again, and a visit's last report is
+ * where it was left.
  */
-export function useWhenLeft(active: boolean, report: () => void) {
+export function useWhenLeft(report: () => void) {
   const latest = useRef(report);
   useEffect(() => {
     latest.current = report;
   });
   useEffect(() => {
-    if (!active) return;
     const onHidden = () => {
       if (document.visibilityState === "hidden") latest.current();
     };
     document.addEventListener("visibilitychange", onHidden);
-    return () => document.removeEventListener("visibilitychange", onHidden);
-  }, [active]);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      // Gone from the page: on to another of the site's
+      latest.current();
+    };
+  }, []);
 }
