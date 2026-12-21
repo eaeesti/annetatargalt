@@ -78,11 +78,13 @@ describe("a receipt", () => {
   // The texts are the email config's, which editors write: Strapi's
   // sendTemplatedEmail ran their <% %> as JavaScript on the server.
   describe("written in the email config", () => {
-    async function sent(template: {
-      subject: string;
-      text?: string;
-      html?: string;
-    }) {
+    async function sent(
+      template: { subject: string; text?: string; html?: string },
+      data: Record<string, string> = {
+        firstName: "Mari",
+        firstNameHtml: "Mari &amp; Jaan",
+      },
+    ) {
       const send = vi.fn(async (_email: unknown) => {});
       // oxlint-disable-next-line typescript/consistent-type-assertions
       const strapi = {
@@ -93,7 +95,7 @@ describe("a receipt", () => {
       await sendEmail(strapi, {
         recipient: { to: "mari@example.org" },
         template,
-        data: { firstName: "Mari", firstNameHtml: "Mari &amp; Jaan" },
+        data,
         locale: "et",
         emailConfig: {},
         donorId: null,
@@ -124,10 +126,19 @@ describe("a receipt", () => {
       expect(email.html).toContain("<p><% print(typeof process) %></p>");
     });
 
-    it("goes without a part the config has no text for", async () => {
-      const email = await sent({ subject: "Aitäh", text: "Aitäh!" });
-      expect(email.html).toBeUndefined();
-      expect(email.text).toContain("Aitäh!");
+    // Strapi's email provider would send the text as HTML, as it is.
+    it("escapes its text as the HTML when it has none", async () => {
+      const email = await sent(
+        { subject: "Aitäh", text: "Hea <%= firstName %>!\nAitäh!" },
+        { firstName: '<a href="https://example.org">Mari</a> <%= x %>', x: "" },
+      );
+      expect(email.text).toContain(
+        'Hea <a href="https://example.org">Mari</a> <%= x %>!',
+      );
+      expect(email.html).toContain(
+        "<p>Hea &lt;a href=&quot;https://example.org&quot;&gt;Mari&lt;/a&gt; &lt;%= x %&gt;!</p>\n<p>Aitäh!</p>",
+      );
+      expect(email.html).not.toContain("<a href");
     });
   });
 });

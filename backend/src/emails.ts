@@ -251,8 +251,15 @@ export async function sendEmail(
     donorId ? emailPreferencesUrl(strapi, donorId, locale) : null,
   );
 
-  // An email with no text or no HTML goes without that part, as it did
-  // from Strapi's sendTemplatedEmail.
+  // Strapi's email provider sends an email without HTML with its text as the
+  // HTML, as it is, and a donor's words in it would be HTML too. So such an
+  // email gets its text as HTML, filled in and then escaped, which leaves no
+  // field in it to fill in again.
+  const body =
+    template.html ||
+    (template.text
+      ? textIntoParagraphs(sanitize(format(template.text, data)))
+      : null);
   await emailService(strapi).send({
     ...recipient,
     from: emailSender(strapi, emailConfig),
@@ -266,17 +273,8 @@ export async function sendEmail(
     text: template.text
       ? format(template.text + emailTextFooter({ footer, preferences }), data)
       : undefined,
-    html: template.html
-      ? format(
-          emailLayout({
-            body: template.html,
-            locale,
-            logo,
-            footer,
-            preferences,
-          }),
-          data,
-        )
+    html: body
+      ? format(emailLayout({ body, locale, logo, footer, preferences }), data)
       : undefined,
   });
 }
