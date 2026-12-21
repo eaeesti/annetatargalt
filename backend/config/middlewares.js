@@ -71,7 +71,22 @@ module.exports = ({ env }) => [
   "strapi::query",
   // statement-import `apply` posts the parsed statement back as JSON (every
   // credit + debit line); a multi-year LHV export is well under 5mb.
-  { name: "strapi::body", config: { jsonLimit: "5mb", formLimit: "5mb" } },
+  {
+    name: "strapi::body",
+    config: {
+      jsonLimit: "5mb",
+      formLimit: "5mb",
+      formidable: {
+        // koa-body gives formidable only multipart requests. Its other
+        // parsers would run too when the type also says "octet-stream", and
+        // leave the request unanswered, its files never deleted.
+        enabledPlugins: ["multipart"],
+        // A file sent as "__proto__" isn't listed with the others, so
+        // global::upload-cleanup couldn't delete it: it isn't written at all.
+        filter: ({ name }) => name !== "__proto__",
+      },
+    },
+  },
   // Deletes every uploaded file, which strapi::body doesn't: see the file.
   "global::upload-cleanup",
   // Admin login with Google instead of passwords, once it's configured.
