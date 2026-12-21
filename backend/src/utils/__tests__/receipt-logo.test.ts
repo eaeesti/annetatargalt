@@ -2,10 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import type { Core } from "@strapi/strapi";
 import { sendEmail } from "../../emails";
 import type { EmailRecipient } from "../../strapi-internals";
+import { isRecord } from "../narrow";
 
 describe("a receipt", () => {
   it("goes out without the logo when the logo can't be read", async () => {
-    const sendTemplatedEmail = vi.fn(async () => {});
+    const send = vi.fn(async () => {});
     const error = vi.fn();
     // oxlint-disable-next-line typescript/consistent-type-assertions
     const strapi = {
@@ -14,7 +15,7 @@ describe("a receipt", () => {
           throw new Error("Connection reset");
         },
       }),
-      plugin: () => ({ service: () => ({ sendTemplatedEmail }) }),
+      plugin: () => ({ service: () => ({ send }) }),
       log: { error },
     } as unknown as Core.Strapi;
 
@@ -27,7 +28,7 @@ describe("a receipt", () => {
       donorId: null,
     });
 
-    expect(sendTemplatedEmail).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith(
       expect.stringContaining("Connection reset"),
     );
@@ -37,13 +38,11 @@ describe("a receipt", () => {
   // email to the address, receipts included, without us knowing.
   describe("has an unsubscribe button", () => {
     async function headersOf(donorId: number | null) {
-      const sendTemplatedEmail = vi.fn(
-        async (_recipient: EmailRecipient) => {},
-      );
+      const send = vi.fn(async (_recipient: EmailRecipient) => {});
       // oxlint-disable-next-line typescript/consistent-type-assertions
       const strapi = {
         documents: () => ({ findFirst: async () => null }),
-        plugin: () => ({ service: () => ({ sendTemplatedEmail }) }),
+        plugin: () => ({ service: () => ({ send }) }),
         config: { get: () => ["test-key"] },
         log: { error: vi.fn() },
       } as unknown as Core.Strapi;
@@ -55,7 +54,7 @@ describe("a receipt", () => {
         emailConfig: {},
         donorId,
       });
-      return sendTemplatedEmail.mock.calls[0]?.[0].headers;
+      return send.mock.calls[0]?.[0].headers;
     }
 
     it("that stops every email a donor can turn off, but not the receipts", async () => {
@@ -73,6 +72,62 @@ describe("a receipt", () => {
           /\/api\/email-settings\?locale=et>$/,
         ),
       });
+    });
+  });
+
+  // The texts are the email config's, which editors write: Strapi's
+  // sendTemplatedEmail ran their <% %> as JavaScript on the server.
+  describe("written in the email config", () => {
+    async function sent(template: {
+      subject: string;
+      text?: string;
+      html?: string;
+    }) {
+      const send = vi.fn(async (_email: unknown) => {});
+      // oxlint-disable-next-line typescript/consistent-type-assertions
+      const strapi = {
+        documents: () => ({ findFirst: async () => null }),
+        plugin: () => ({ service: () => ({ send }) }),
+        log: { error: vi.fn() },
+      } as unknown as Core.Strapi;
+      await sendEmail(strapi, {
+        recipient: { to: "mari@example.org" },
+        template,
+        data: { firstName: "Mari", firstNameHtml: "Mari &amp; Jaan" },
+        locale: "et",
+        emailConfig: {},
+        donorId: null,
+      });
+      const [email] = send.mock.calls[0] ?? [];
+      return isRecord(email) ? email : {};
+    }
+
+    it("has its fields filled in", async () => {
+      const email = await sent({
+        subject: "Aitäh, <%= firstName %>",
+        text: "Hea <%=firstName%>!",
+        html: "<p>Hea <%= firstNameHtml %>!</p>",
+      });
+      expect(email.subject).toBe("Aitäh, Mari");
+      expect(email.text).toContain("Hea Mari!");
+      expect(email.html).toContain("<p>Hea Mari &amp; Jaan!</p>");
+    });
+
+    it("runs nothing in them", async () => {
+      const email = await sent({
+        subject: "<% throw new Error('ran') %>",
+        text: "<%- process.env.HOME %>",
+        html: "<p><% print(typeof process) %></p>",
+      });
+      expect(email.subject).toBe("<% throw new Error('ran') %>");
+      expect(email.text).toContain("<%- process.env.HOME %>");
+      expect(email.html).toContain("<p><% print(typeof process) %></p>");
+    });
+
+    it("goes without a part the config has no text for", async () => {
+      const email = await sent({ subject: "Aitäh", text: "Aitäh!" });
+      expect(email.html).toBeUndefined();
+      expect(email.text).toContain("Aitäh!");
     });
   });
 });
