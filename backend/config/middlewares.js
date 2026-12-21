@@ -72,6 +72,8 @@ module.exports = ({ env }) => [
   // statement-import `apply` posts the parsed statement back as JSON (every
   // credit + debit line); a multi-year LHV export is well under 5mb.
   { name: "strapi::body", config: { jsonLimit: "5mb", formLimit: "5mb" } },
+  // Deletes every uploaded file, which strapi::body doesn't: see the file.
+  "global::upload-cleanup",
   // Admin login with Google instead of passwords, once it's configured.
   "global::google-login",
   "strapi::session",

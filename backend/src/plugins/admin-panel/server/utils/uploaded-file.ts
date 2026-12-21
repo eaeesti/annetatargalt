@@ -2,7 +2,8 @@ import type { Context } from "koa";
 
 /**
  * The one file sent as the `files` form field, or null when there isn't
- * exactly one. Strapi deletes its temporary copy once the request is done.
+ * exactly one. Its temporary copy is deleted once the request is done
+ * (src/middlewares/upload-cleanup.ts).
  */
 export function uploadedFile(
   ctx: Context,
