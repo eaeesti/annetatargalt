@@ -13,7 +13,7 @@ import type { UnsubscribeKind } from "./utils/email-preferences";
 import { DEFAULT_LOCALE, type Locale } from "./utils/locale";
 import { formatAmount, withCurrency } from "./utils/money";
 import { isRecord } from "./utils/narrow";
-import { sanitize, textIntoParagraphs } from "./utils/string";
+import { format, sanitize, textIntoParagraphs } from "./utils/string";
 
 /**
  * Something from the CMS in a language, or in Estonian when it has no version
@@ -232,8 +232,8 @@ interface SendEmailOptions {
 
 /**
  * Send an email written in Strapi's email config, laid out with the logo and
- * the footer. Strapi fills in the <%= %> fields after the layout is added,
- * and nothing the layout adds has any.
+ * the footer. Its <%= %> fields are filled in after the layout is added, and
+ * nothing the layout adds has any.
  */
 export async function sendEmail(
   strapi: Core.Strapi,
@@ -251,34 +251,32 @@ export async function sendEmail(
     donorId ? emailPreferencesUrl(strapi, donorId, locale) : null,
   );
 
-  await emailService(strapi).sendTemplatedEmail(
-    {
-      ...recipient,
-      from: emailSender(strapi, emailConfig),
-      // A confirmation can't be stopped: its button stops all the rest.
-      headers: unsubscribeHeaders(
-        strapi,
-        locale,
-        donorId ? { id: donorId, stops: "all" } : null,
-      ),
-    },
-    {
-      subject: template.subject,
-      text: template.text
-        ? template.text + emailTextFooter({ footer, preferences })
-        : template.text,
-      html: template.html
-        ? emailLayout({
-            body: template.html,
-            locale,
-            logo,
-            footer,
-            preferences,
-          })
-        : template.html,
-    },
-    data,
-  );
+  // Strapi's email provider sends an email without HTML with its text as the
+  // HTML, as it is, and a donor's words in it would be HTML too. So such an
+  // email gets its text as HTML, filled in and then escaped, which leaves no
+  // field in it to fill in again.
+  const body =
+    template.html ||
+    (template.text
+      ? textIntoParagraphs(sanitize(format(template.text, data)))
+      : null);
+  await emailService(strapi).send({
+    ...recipient,
+    from: emailSender(strapi, emailConfig),
+    // A confirmation can't be stopped: its button stops all the rest.
+    headers: unsubscribeHeaders(
+      strapi,
+      locale,
+      donorId ? { id: donorId, stops: "all" } : null,
+    ),
+    subject: format(template.subject ?? "", data),
+    text: template.text
+      ? format(template.text + emailTextFooter({ footer, preferences }), data)
+      : undefined,
+    html: body
+      ? format(emailLayout({ body, locale, logo, footer, preferences }), data)
+      : undefined,
+  });
 }
 
 /** What the CMS gives an email from the admin panel in one language. */

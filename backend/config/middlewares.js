@@ -1,3 +1,10 @@
+const os = require("node:os");
+const path = require("node:path");
+
+// A folder for uploads alone, which global::upload-cleanup clears of what
+// requests leave behind.
+const uploads = path.join(os.tmpdir(), "strapi-uploads");
+
 module.exports = ({ env }) => [
   // Instead of strapi::logger, which logs query strings verbatim — payment
   // order tokens included. See src/middlewares/request-logger.ts.
@@ -71,7 +78,28 @@ module.exports = ({ env }) => [
   "strapi::query",
   // statement-import `apply` posts the parsed statement back as JSON (every
   // credit + debit line); a multi-year LHV export is well under 5mb.
-  { name: "strapi::body", config: { jsonLimit: "5mb", formLimit: "5mb" } },
+  {
+    name: "strapi::body",
+    config: {
+      jsonLimit: "5mb",
+      formLimit: "5mb",
+      formidable: {
+        uploadDir: uploads,
+        // A request's files together, like the limits above. formidable's
+        // own limit is 200 MB, from anyone, on every path.
+        maxFileSize: 5 * 1024 * 1024,
+        // koa-body gives formidable only multipart requests. Its other
+        // parsers would run too when the type also says "octet-stream", and
+        // leave the request unanswered.
+        enabledPlugins: ["multipart"],
+        // A file sent as "__proto__" isn't listed with the others, for
+        // global::upload-cleanup to delete when the request is answered.
+        filter: ({ name }) => name !== "__proto__",
+      },
+    },
+  },
+  // Deletes every uploaded file, which strapi::body doesn't: see the file.
+  { name: "global::upload-cleanup", config: { folder: uploads } },
   // Admin login with Google instead of passwords, once it's configured.
   "global::google-login",
   "strapi::session",

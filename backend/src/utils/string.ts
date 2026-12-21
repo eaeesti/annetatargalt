@@ -12,20 +12,33 @@ export function urlWithParams(
   return `${url}?${paramsString}`;
 }
 
+/** A <%= name %> field, with or without the spaces. */
+const FIELD = /<%=\s*(\w+)\s*%>/g;
+
 /**
- * Format a string with variables in it.
+ * A text with its <%= name %> fields filled in from `values`, each value as
+ * it is, nothing for null or undefined, and a field `values` doesn't have
+ * left as written. Nothing else in the text does anything. The texts come
+ * from the CMS, and lodash's template (Strapi's sendTemplatedEmail) would
+ * also run <% %> and <%- %> in them as JavaScript, on the server, for
+ * whoever can edit them.
  * @example
  * format("Hello <%= name %>", { name: "World" }); // "Hello World"
  */
-export function format(string: string, values: Record<string, string>): string {
-  return Object.entries(values).reduce(
-    // Every occurrence, and the value inserted as is: replace() with a string
-    // only replaced the first one, and would expand "$&" and the like inside
-    // a donor's name.
-    (previous, [key, value]) =>
-      previous.split("<%= " + key + " %>").join(value),
-    string,
-  );
+export function format(
+  string: string,
+  values: Record<string, unknown>,
+): string {
+  // A map, so "<%= toString %>" isn't taken for a value.
+  const known = new Map(Object.entries(values));
+  // One pass, so a value is never filled in itself, and a function rather
+  // than a string to insert, which would expand "$&" and the like inside a
+  // donor's name.
+  return string.replace(FIELD, (field, name: string) => {
+    if (!known.has(name)) return field;
+    const value = known.get(name);
+    return value === null || value === undefined ? "" : String(value);
+  });
 }
 
 /**

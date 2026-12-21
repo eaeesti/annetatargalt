@@ -5,22 +5,22 @@ import type { EmailRecipient } from "../../strapi-internals";
 
 /** A Strapi whose email plugin sends from `address`. */
 function strapiSendingFrom(address: string) {
-  const sendTemplatedEmail = vi.fn(async (_recipient: EmailRecipient) => {});
+  const send = vi.fn(async (_recipient: EmailRecipient) => {});
   // oxlint-disable-next-line typescript/consistent-type-assertions
   const strapi = {
     documents: () => ({ findFirst: async () => null }),
-    plugin: () => ({ service: () => ({ sendTemplatedEmail }) }),
+    plugin: () => ({ service: () => ({ send }) }),
     config: {
       get: (key: string) =>
         key === "plugin::email.settings.defaultFrom" ? address : undefined,
     },
     log: { error: vi.fn() },
   } as unknown as Core.Strapi;
-  return { strapi, sendTemplatedEmail };
+  return { strapi, send };
 }
 
 async function receiptSender(address: string, senderName: string | null) {
-  const { strapi, sendTemplatedEmail } = strapiSendingFrom(address);
+  const { strapi, send } = strapiSendingFrom(address);
   await sendEmail(strapi, {
     recipient: { to: "mari@example.org" },
     template: { subject: "Aitäh", text: "Aitäh!", html: "<p>Aitäh!</p>" },
@@ -29,7 +29,7 @@ async function receiptSender(address: string, senderName: string | null) {
     emailConfig: { senderName },
     donorId: null,
   });
-  return sendTemplatedEmail.mock.calls[0]?.[0].from;
+  return send.mock.calls[0]?.[0].from;
 }
 
 // Without a name, Gmail shows one made up from the address: "Info".

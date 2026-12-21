@@ -131,16 +131,23 @@ export interface MailMessage {
   headers?: Record<string, string>;
 }
 
-/** The email plugin, with the methods the backend's emails use. */
+/** An email written in the email config, its fields filled in. */
+export type FilledEmail = EmailRecipient & {
+  subject: string;
+  text?: string;
+  html?: string;
+};
+
+/**
+ * The email plugin, with the methods the backend's emails use. Not its
+ * sendTemplatedEmail: that's lodash's template, which runs <% %> in a text
+ * as JavaScript (see format).
+ */
 export function emailService(strapi: Core.Strapi) {
   const service = strapi.plugin("email").service("email");
   return {
-    sendTemplatedEmail: (
-      recipient: EmailRecipient,
-      template: EmailTemplate,
-      data: Record<string, unknown>,
-    ): Promise<void> => service.sendTemplatedEmail(recipient, template, data),
-    send: (options: MailMessage): Promise<void> => service.send(options),
+    send: (options: MailMessage | FilledEmail): Promise<void> =>
+      service.send(options),
   };
 }
 
