@@ -20,6 +20,10 @@ import type { GiftWrapper } from "../utils/gift-wrappers";
 // every time, whatever time zone the connection writing the row is in.
 const UTC_NOW = sql`(now() at time zone 'utc')`;
 
+/** How long a donation's payment method and payer's IBAN can be */
+export const PAYMENT_METHOD_LENGTH = 64;
+export const IBAN_LENGTH = 34;
+
 // Donors table
 export const donors = pgTable(
   "donors",
@@ -120,8 +124,10 @@ export const donations = pgTable(
     datetime: timestamp("datetime").notNull(),
     amount: integer("amount").notNull(), // in cents
     finalized: boolean("finalized").default(false).notNull(),
-    paymentMethod: varchar("payment_method", { length: 64 }),
-    iban: varchar("iban", { length: 34 }),
+    paymentMethod: varchar("payment_method", {
+      length: PAYMENT_METHOD_LENGTH,
+    }),
+    iban: varchar("iban", { length: IBAN_LENGTH }),
     comment: text("comment"),
     companyName: varchar("company_name", { length: 128 }),
     companyCode: varchar("company_code", { length: 128 }),

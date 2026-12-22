@@ -183,6 +183,13 @@
       "when": 1796596170195,
       "tag": "0025_gift_wrapper_kept",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797973365881,
+      "tag": "0026_payment_methods",
+      "breakpoints": true
     }
   ]
 }

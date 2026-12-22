@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { isRecord } from "./narrow";
+import { IBAN_LENGTH, PAYMENT_METHOD_LENGTH } from "../db/schema";
 
 const montonioUrl = process.env.MONTONIO_URL;
 
@@ -12,11 +13,48 @@ export interface MontonioDecodedToken {
   iat?: number | null;
   exp?: number | null;
   paymentStatus?: string | null;
+  merchantReference?: string | null;
+  /** The old name of merchantReference, which Montonio will stop sending */
   merchant_reference?: string | null;
-  // a card payment has no IBAN
-  customer_iban?: string | null;
-  payment_method_name?: string | null;
+  /** "paymentInitiation" (a bank link), "cardPayments", "applePay", … */
+  paymentMethod?: string | null;
+  /** A bank link's bank, when Montonio knows it */
+  paymentProviderName?: string | null;
+  /** The payer's account, when their bank tells it; a card has none */
+  senderIban?: string | null;
   [key: string]: unknown;
+}
+
+/** The donation an order is for: the last word of its reference. */
+export function donationIdOf(token: MontonioDecodedToken): number | null {
+  const reference = token.merchantReference ?? token.merchant_reference;
+  const id = Number(reference?.split(" ").pop());
+  return reference && Number.isInteger(id) ? id : null;
+}
+
+/** `value` if it fits a column of `length` characters, else null. */
+const fitting = (value: string | null | undefined, length: number) =>
+  value && value.length <= length ? value : null;
+
+/**
+ * How a paid order was paid, as a donation keeps it: a bank link's bank, or
+ * the method itself for a card and anything else ("cardPayments", "applePay").
+ * What doesn't fit its column is left out: it's only shown to the team, and
+ * mustn't stop the donation from being finalized.
+ */
+export function paymentOf(token: MontonioDecodedToken): {
+  iban: string | null;
+  paymentMethod: string | null;
+} {
+  const method = fitting(token.paymentMethod, PAYMENT_METHOD_LENGTH);
+  return {
+    // A bank can write it in groups of four
+    iban: fitting(token.senderIban?.replace(/\s/g, ""), IBAN_LENGTH),
+    paymentMethod:
+      method === "paymentInitiation"
+        ? (fitting(token.paymentProviderName, PAYMENT_METHOD_LENGTH) ?? method)
+        : method,
+  };
 }
 
 function getPrivateKey(): string {
@@ -226,9 +264,11 @@ function isDecodedToken(value: unknown): value is MontonioDecodedToken {
     isOptional(value.iat, "number") &&
     isOptional(value.exp, "number") &&
     isOptional(value.paymentStatus, "string") &&
+    isOptional(value.merchantReference, "string") &&
     isOptional(value.merchant_reference, "string") &&
-    isOptional(value.customer_iban, "string") &&
-    isOptional(value.payment_method_name, "string")
+    isOptional(value.paymentMethod, "string") &&
+    isOptional(value.paymentProviderName, "string") &&
+    isOptional(value.senderIban, "string")
   );
 }
 

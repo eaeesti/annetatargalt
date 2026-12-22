@@ -174,12 +174,12 @@ async function finishPayment(
   const token = signJwt(
     {
       accessKey: MONTONIO.publicKey,
-      merchant_reference: order.merchantReference,
+      merchantReference: order.merchantReference,
       paymentStatus: status,
-      customer_iban:
+      paymentMethod: order.method,
+      paymentProviderName: order.method === "cardPayments" ? null : "Fake bank",
+      senderIban:
         order.method === "cardPayments" ? null : "EE382200221020145685",
-      payment_method_name:
-        order.method === "cardPayments" ? "Card" : "Fake bank",
     },
     MONTONIO.privateKey,
   );
