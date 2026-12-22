@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import jwt from "jsonwebtoken";
 import montonio, { donationIdOf, paymentOf } from "../montonio";
+import { IBAN_LENGTH, PAYMENT_METHOD_LENGTH } from "../../db/schema";
 
 const SECRET = "test-secret";
 const ACCESS_KEY = "test-access-key";
@@ -109,6 +110,34 @@ describe("paymentOf", () => {
         senderIban: null,
       }),
     ).toEqual({ iban: null, paymentMethod: "applePay" });
+  });
+
+  it("keeps an IBAN its bank wrote in groups, without the spaces", () => {
+    expect(
+      paymentOf({
+        accessKey: "k",
+        paymentMethod: "paymentInitiation",
+        senderIban: "EE38 2200 2210 2014 5685",
+      }).iban,
+    ).toBe("EE382200221020145685");
+  });
+
+  it("leaves out what doesn't fit its column, so the donation is still finalized", () => {
+    const tooLong = (length: number) => "X".repeat(length + 1);
+    expect(
+      paymentOf({
+        accessKey: "k",
+        paymentMethod: "paymentInitiation",
+        paymentProviderName: tooLong(PAYMENT_METHOD_LENGTH),
+        senderIban: tooLong(IBAN_LENGTH),
+      }),
+    ).toEqual({ iban: null, paymentMethod: "paymentInitiation" });
+    expect(
+      paymentOf({
+        accessKey: "k",
+        paymentMethod: tooLong(PAYMENT_METHOD_LENGTH),
+      }).paymentMethod,
+    ).toBeNull();
   });
 
   it("is nothing when the token doesn't say", () => {

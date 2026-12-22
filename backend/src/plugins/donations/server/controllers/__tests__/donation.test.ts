@@ -110,6 +110,27 @@ describe("payment confirmation", () => {
     });
   });
 
+  it("logs a donation it couldn't finalize without the query's values", async () => {
+    // As Drizzle fails a query: its message lists the values, the IBAN too
+    repository.finalize.mockRejectedValue(
+      new Error("Failed query: update ...\nparams: EE000000000000000001,7", {
+        cause: { code: "22001" },
+      }),
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const result = await controller.confirm(notification());
+
+    expect(result).toEqual({ badRequest: "Failed to update donation" });
+    expect(log.error).toHaveBeenCalledWith(
+      "Donation 7 wasn't finalized: Error 22001",
+    );
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it("records a payment the donor abandoned, and answers it as received", async () => {
     decodeOrderToken.mockReturnValue({
       paymentStatus: "ABANDONED",

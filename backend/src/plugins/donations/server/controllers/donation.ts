@@ -13,6 +13,7 @@ import {
 } from "../../../../utils/rate-limiter";
 import { isAllowedReturnUrl } from "../../../../utils/return-url";
 import { withoutEmailAddresses } from "../../../../utils/string";
+import { isRecord } from "../../../../utils/narrow";
 
 const donationsRepo = new DonationsRepository();
 
@@ -83,6 +84,19 @@ function allowOneOffDonation(ctx: Context): boolean {
 const TOO_MANY_DONATIONS = {
   error: "Too many donations from here. Try again in an hour.",
 };
+
+/**
+ * What kind of error a failed query is, and the database's code for why, as
+ * "value too long" is 22001. Not its message: that lists the values the query
+ * was given.
+ */
+function queryFailure(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const cause = isRecord(error) ? error.cause : undefined;
+  return isRecord(cause) && typeof cause.code === "string"
+    ? `${name} ${cause.code}`
+    : name;
+}
 
 /** Whether the token's donation has been finalized, as its webhook does once it's paid */
 async function paidSince(decoded: MontonioDecodedToken) {
@@ -251,7 +265,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     try {
       finalized = await donationsRepo.finalize(id, paymentOf(decoded));
     } catch (error) {
-      console.error(error);
+      // The donor's IBAN is among the query's values
+      strapi.log.error(
+        `Donation ${id} wasn't finalized: ${queryFailure(error)}`,
+      );
       return ctx.badRequest("Failed to update donation");
     }
 

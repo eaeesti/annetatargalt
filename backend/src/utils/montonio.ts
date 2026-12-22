@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { isRecord } from "./narrow";
+import { IBAN_LENGTH, PAYMENT_METHOD_LENGTH } from "../db/schema";
 
 const montonioUrl = process.env.MONTONIO_URL;
 
@@ -31,20 +32,27 @@ export function donationIdOf(token: MontonioDecodedToken): number | null {
   return reference && Number.isInteger(id) ? id : null;
 }
 
+/** `value` if it fits a column of `length` characters, else null. */
+const fitting = (value: string | null | undefined, length: number) =>
+  value && value.length <= length ? value : null;
+
 /**
  * How a paid order was paid, as a donation keeps it: a bank link's bank, or
  * the method itself for a card and anything else ("cardPayments", "applePay").
+ * What doesn't fit its column is left out: it's only shown to the team, and
+ * mustn't stop the donation from being finalized.
  */
 export function paymentOf(token: MontonioDecodedToken): {
   iban: string | null;
   paymentMethod: string | null;
 } {
-  const method = token.paymentMethod || null;
+  const method = fitting(token.paymentMethod, PAYMENT_METHOD_LENGTH);
   return {
-    iban: token.senderIban || null,
+    // A bank can write it in groups of four
+    iban: fitting(token.senderIban?.replace(/\s/g, ""), IBAN_LENGTH),
     paymentMethod:
       method === "paymentInitiation"
-        ? token.paymentProviderName || method
+        ? (fitting(token.paymentProviderName, PAYMENT_METHOD_LENGTH) ?? method)
         : method,
   };
 }
