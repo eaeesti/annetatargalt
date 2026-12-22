@@ -15,6 +15,7 @@ import {
   recurringDonationHref,
 } from "../../../../lib/entity-links";
 import { formatDate, formatDateTime } from "../../../../lib/dates";
+import { paidBy } from "../../../../lib/payment-method";
 import { BackLink } from "../../../../components/back-link";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -238,9 +239,11 @@ export default async function DonationDetailPage({
             return <Badge variant="secondary">Pending</Badge>;
           })()}
         </Field>
-        {donation.paymentMethod && (
-          <Field label="Payment method">{donation.paymentMethod}</Field>
-        )}
+        <Field label="Paid by">
+          {paidBy(donation) ?? (
+            <span className="text-muted-foreground">Not known</span>
+          )}
+        </Field>
         {donation.iban && (
           <Field label="IBAN">
             <span className="font-mono text-xs">{donation.iban}</span>

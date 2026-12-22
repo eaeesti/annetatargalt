@@ -1,6 +1,8 @@
 import type { Core } from "@strapi/strapi";
 import type { Context } from "koa";
 import montonio, {
+  donationIdOf,
+  paymentOf,
   type MontonioDecodedToken,
 } from "../../../../utils/montonio";
 import { DonationsRepository } from "../../../../db/repositories/donations.repository";
@@ -84,8 +86,8 @@ const TOO_MANY_DONATIONS = {
 
 /** Whether the token's donation has been finalized, as its webhook does once it's paid */
 async function paidSince(decoded: MontonioDecodedToken) {
-  const id = Number(decoded.merchant_reference?.split(" ").pop());
-  if (!Number.isInteger(id)) return false;
+  const id = donationIdOf(decoded);
+  if (id === null) return false;
   const donation = await donationsRepo.findById(id);
   return donation?.finalized === true;
 }
@@ -217,13 +219,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // answered as received: an error would only make Montonio send it again,
     // for days.
     if (decoded.paymentStatus !== "PAID") {
-      const reference = decoded.merchant_reference?.split(" ").pop();
+      const id = donationIdOf(decoded);
       const status = decoded.paymentStatus ?? "no status";
-      strapi.log.info(
-        `Donation ${reference ?? "?"}: Montonio reports ${status}`,
-      );
-      const id = Number(reference);
-      if (decoded.paymentStatus && Number.isInteger(id)) {
+      strapi.log.info(`Donation ${id ?? "?"}: Montonio reports ${status}`);
+      if (decoded.paymentStatus && id !== null) {
         try {
           await donationsRepo.recordPaymentStatus(id, decoded.paymentStatus);
         } catch (error) {
@@ -235,12 +234,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       return ctx.send(null, 204);
     }
 
-    if (!decoded.merchant_reference) {
+    const id = donationIdOf(decoded);
+    if (id === null) {
       return ctx.badRequest(
         "Invalid payment token: missing merchant reference",
       );
     }
-    const id = Number(decoded.merchant_reference.split(" ").pop());
 
     const donation = await donationsRepo.findById(id);
 
@@ -250,10 +249,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
 
     let finalized;
     try {
-      finalized = await donationsRepo.finalize(id, {
-        iban: decoded.customer_iban || "",
-        paymentMethod: decoded.payment_method_name || "",
-      });
+      finalized = await donationsRepo.finalize(id, paymentOf(decoded));
     } catch (error) {
       console.error(error);
       return ctx.badRequest("Failed to update donation");
@@ -355,12 +351,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       });
     }
 
-    if (!decoded.merchant_reference) {
+    const id = donationIdOf(decoded);
+    if (id === null) {
       return ctx.badRequest(
         "Invalid payment token: missing merchant reference",
       );
     }
-    const id = Number(decoded.merchant_reference.split(" ").pop());
 
     const donation = await strapi
       .plugin("donations")

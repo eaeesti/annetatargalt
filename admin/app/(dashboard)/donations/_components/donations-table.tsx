@@ -43,6 +43,7 @@ import { formatDateTime } from "../../../../lib/dates";
 import { LinkedTableRow } from "../../../../components/linked-row";
 import { useRememberListUrl } from "../../../../components/remembered-link";
 import { ariaSort } from "../../../../lib/aria-sort";
+import { paidBy } from "../../../../lib/payment-method";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,7 @@ export type DonationRow = {
   amount: number;
   finalized: boolean;
   paymentMethod: string | null;
+  recurringDonationId: number | null;
   companyName: string | null;
   companyCode: string | null;
   transactionId: string | null;
@@ -110,7 +112,6 @@ const PAGE_SIZES = [25, 50, 100, 250] as const;
 
 const DEFAULT_COLUMNS: VisibilityState = {
   organizations: false,
-  paymentMethod: false,
   companyName: false,
   companyCode: false,
   transactionId: false,
@@ -118,7 +119,7 @@ const DEFAULT_COLUMNS: VisibilityState = {
 };
 
 // A phone shows when, how much, who and whether it went through.
-const PHONE_HIDDEN: VisibilityState = { id: false };
+const PHONE_HIDDEN: VisibilityState = { id: false, paymentMethod: false };
 
 export function DonationsTable({
   data,
@@ -293,11 +294,11 @@ export function DonationsTable({
         accessorKey: "paymentMethod",
         enableSorting: true,
         header: () => (
-          <SortableHeader col="paymentMethod">Payment</SortableHeader>
+          <SortableHeader col="paymentMethod">Paid by</SortableHeader>
         ),
         cell: ({ row }) => (
           <span className="text-sm text-muted-foreground">
-            {row.original.paymentMethod ?? "—"}
+            {paidBy(row.original) ?? "—"}
           </span>
         ),
       },
@@ -382,7 +383,7 @@ export function DonationsTable({
     donor: "Donor",
     organizations: "Organizations",
     finalized: "Status",
-    paymentMethod: "Payment method",
+    paymentMethod: "Paid by",
     companyName: "Company",
     companyCode: "Company code",
     transactionId: "Transaction ID",

@@ -15,7 +15,8 @@ vi.mock("../../../../../db/repositories/donations.repository", () => ({
     recordPaymentStatus = repository.recordPaymentStatus;
   },
 }));
-vi.mock("../../../../../utils/montonio", () => ({
+vi.mock("../../../../../utils/montonio", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   default: { decodeOrderToken },
 }));
 
@@ -56,9 +57,10 @@ describe("payment confirmation", () => {
     vi.clearAllMocks();
     decodeOrderToken.mockReturnValue({
       paymentStatus: "PAID",
-      merchant_reference: "Donation 7",
-      customer_iban: "EE000000000000000001",
-      payment_method_name: "Test bank",
+      merchantReference: "Donation 7",
+      paymentMethod: "paymentInitiation",
+      paymentProviderName: "Test bank",
+      senderIban: "EE000000000000000001",
     });
     repository.findById.mockResolvedValue({
       id: 7,
@@ -91,10 +93,27 @@ describe("payment confirmation", () => {
     expect(service.sendDedicationEmail).not.toHaveBeenCalled();
   });
 
+  it("finalizes a card payment with its method, as it has no bank", async () => {
+    decodeOrderToken.mockReturnValue({
+      paymentStatus: "PAID",
+      merchantReference: "Donation 7",
+      paymentMethod: "cardPayments",
+      paymentProviderName: null,
+      senderIban: null,
+    });
+
+    await controller.confirm(notification());
+
+    expect(repository.finalize).toHaveBeenCalledWith(7, {
+      iban: null,
+      paymentMethod: "cardPayments",
+    });
+  });
+
   it("records a payment the donor abandoned, and answers it as received", async () => {
     decodeOrderToken.mockReturnValue({
       paymentStatus: "ABANDONED",
-      merchant_reference: "Donation 7",
+      merchantReference: "Donation 7",
     });
 
     const result = await controller.confirm(notification());
@@ -111,7 +130,7 @@ describe("payment confirmation", () => {
   it("answers the report as received even when it can't be recorded", async () => {
     decodeOrderToken.mockReturnValue({
       paymentStatus: "ABANDONED",
-      merchant_reference: "Donation 7",
+      merchantReference: "Donation 7",
     });
     repository.recordPaymentStatus.mockRejectedValue(new Error("DB is down"));
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import jwt from "jsonwebtoken";
-import montonio from "../montonio";
+import montonio, { donationIdOf, paymentOf } from "../montonio";
 
 const SECRET = "test-secret";
 const ACCESS_KEY = "test-access-key";
@@ -23,14 +23,15 @@ describe("decodeOrderToken", () => {
       sign({
         accessKey: ACCESS_KEY,
         paymentStatus: "PAID",
-        merchant_reference: "Anneta Targalt 12",
-        customer_iban: null,
-        payment_method_name: "Card",
+        merchantReference: "Anneta Targalt 12",
+        paymentMethod: "cardPayments",
+        paymentProviderName: null,
+        senderIban: null,
       }),
     );
     expect(decoded.paymentStatus).toBe("PAID");
-    expect(decoded.merchant_reference).toBe("Anneta Targalt 12");
-    expect(decoded.customer_iban).toBeNull();
+    expect(decoded.merchantReference).toBe("Anneta Targalt 12");
+    expect(decoded.senderIban).toBeNull();
   });
 
   it("accepts a token that leaves the optional fields out", () => {
@@ -47,7 +48,7 @@ describe("decodeOrderToken", () => {
   it("refuses a token whose reference isn't text", () => {
     expect(() =>
       montonio.decodeOrderToken(
-        sign({ accessKey: ACCESS_KEY, merchant_reference: { id: 12 } }),
+        sign({ accessKey: ACCESS_KEY, merchantReference: { id: 12 } }),
       ),
     ).toThrow("Invalid order token");
   });
@@ -57,6 +58,64 @@ describe("decodeOrderToken", () => {
       algorithm: "HS256",
     });
     expect(() => montonio.decodeOrderToken(forged)).toThrow();
+  });
+});
+
+describe("donationIdOf", () => {
+  it("is the last word of the order's reference", () => {
+    expect(
+      donationIdOf({ accessKey: "k", merchantReference: "Anneta Targalt 12" }),
+    ).toBe(12);
+  });
+
+  it("reads the reference's old name while Montonio still sends it", () => {
+    expect(
+      donationIdOf({ accessKey: "k", merchant_reference: "Anneta Targalt 12" }),
+    ).toBe(12);
+  });
+
+  it("is null for a reference that doesn't end in a number, or none", () => {
+    expect(
+      donationIdOf({ accessKey: "k", merchantReference: "Anneta Targalt" }),
+    ).toBeNull();
+    expect(donationIdOf({ accessKey: "k" })).toBeNull();
+  });
+});
+
+describe("paymentOf", () => {
+  it("is a bank link's bank and the payer's account", () => {
+    expect(
+      paymentOf({
+        accessKey: "k",
+        paymentMethod: "paymentInitiation",
+        paymentProviderName: "Some Bank",
+        senderIban: "EE382200221020145685",
+      }),
+    ).toEqual({ iban: "EE382200221020145685", paymentMethod: "Some Bank" });
+  });
+
+  it("is a bank link, even when Montonio doesn't name the bank", () => {
+    expect(
+      paymentOf({ accessKey: "k", paymentMethod: "paymentInitiation" }),
+    ).toEqual({ iban: null, paymentMethod: "paymentInitiation" });
+  });
+
+  it("is a card's method, whatever Montonio names as its provider", () => {
+    expect(
+      paymentOf({
+        accessKey: "k",
+        paymentMethod: "applePay",
+        paymentProviderName: "Some Card Network",
+        senderIban: null,
+      }),
+    ).toEqual({ iban: null, paymentMethod: "applePay" });
+  });
+
+  it("is nothing when the token doesn't say", () => {
+    expect(paymentOf({ accessKey: "k" })).toEqual({
+      iban: null,
+      paymentMethod: null,
+    });
   });
 });
 

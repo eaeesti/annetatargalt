@@ -7,6 +7,7 @@ import { strapiAdmin } from "./api";
 import { type CsvColumn, euros, toCsv } from "./csv";
 import { isoDay, isoMinute } from "./dates";
 import { donationStatus } from "./donation-status";
+import { paidBy } from "./payment-method";
 import { fetchOrgNameMap, fetchOrgs } from "./orgs";
 import { readJson } from "./read-json";
 
@@ -114,7 +115,7 @@ async function donations(params: URLSearchParams): Promise<Exported> {
           )
           .join("; "),
     },
-    { header: "Payment method", value: (d) => d.paymentMethod },
+    { header: "Paid by", value: (d) => paidBy(d) },
     { header: "Company", value: (d) => d.companyName },
     { header: "Company code", value: (d) => d.companyCode },
     { header: "Transaction ID", value: (d) => d.transactionId },

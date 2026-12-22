@@ -54,9 +54,9 @@ test("a backend error reaches the error service as its type and stack, with noth
   const token = signJwt(
     {
       accessKey: MONTONIO.publicKey,
-      merchant_reference: "AT secret-reference-812",
+      merchantReference: "AT secret-reference-812",
       paymentStatus: "PAID",
-      customer_iban: "EE382200221020145685",
+      senderIban: "EE382200221020145685",
     },
     "not-our-key-that-is-long-enough-too",
   );
