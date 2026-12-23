@@ -226,7 +226,8 @@ test("a donation typed in for a line shows what it is, and can't be given a seco
     `Already on line B${code}1: Apply will refuse it`,
   );
   await page.getByRole("button", { name: /^Apply \d+ changes?$/ }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    `Donation #${id} is already on bank line B${code}1`,
-  );
+  // By its text: Next.js has an empty alert of its own on every page
+  await expect(
+    page.getByText(`Donation #${id} is already on bank line B${code}1`),
+  ).toBeVisible();
 });
