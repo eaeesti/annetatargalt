@@ -129,25 +129,6 @@ describe("selectTemplate", () => {
   it("returns null when every template is newer than the payment", () => {
     expect(selectTemplate(templates, "2025-12-01")).toBeNull();
   });
-
-  it("prefers the newest template for the payment's amount", () => {
-    const tenEuros = template({
-      id: 4,
-      datetime: "2026-02-01T00:00:00Z",
-      amount: 1000,
-    });
-    const fiftyEuros = template({
-      id: 5,
-      datetime: "2026-03-01T00:00:00Z",
-      amount: 5000,
-    });
-    const both = [fiftyEuros, tenEuros];
-
-    expect(selectTemplate(both, "2026-04-10", 1000)?.id).toBe(4);
-    expect(selectTemplate(both, "2026-04-10", 5000)?.id).toBe(5);
-    // No template for the amount: the newest, as before
-    expect(selectTemplate(both, "2026-04-10", 2500)?.id).toBe(5);
-  });
 });
 
 // ─── planRecurringImport ─────────────────────────────────────────────────────
@@ -544,6 +525,40 @@ describe("categorizeStatement", () => {
       donorId: 10,
       templateId: 1,
       amountCents: 3000,
+    });
+  });
+
+  it("splits a payment by the newest template, even when an older one has its amount", () => {
+    const tenEuros = template({
+      id: 4,
+      datetime: "2026-02-01T00:00:00Z",
+      amount: 1000,
+      orgSplit: [{ organizationInternalId: "ORG-B", amount: 1000 }],
+    });
+    const fiftyEuros = template({
+      id: 5,
+      datetime: "2026-03-01T00:00:00Z",
+      amount: 5000,
+      orgSplit: [
+        { organizationInternalId: "ORG-A", amount: 4000 },
+        { organizationInternalId: "ORG-C", amount: 1000 },
+      ],
+    });
+    const report = categorizeStatement(
+      baseInput({
+        transactions: [txn({ archivingCode: "NEW", amountCents: 1000 })],
+        donorsByCode: new Map<string, DonorTemplates>([
+          ["39001010001", { donorId: 10, templates: [fiftyEuros, tenEuros] }],
+        ]),
+      }),
+    );
+    expect(report.recurringImports[0]).toMatchObject({
+      templateId: 5,
+      amountCents: 1000,
+      orgDonations: [
+        { organizationInternalId: "ORG-A", amountCents: 800 },
+        { organizationInternalId: "ORG-C", amountCents: 200 },
+      ],
     });
   });
 

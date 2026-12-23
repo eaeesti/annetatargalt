@@ -149,22 +149,18 @@ export function parsePayoutUuidPrefix(description: string): string | null {
 // ─── Recurring import planning ─────────────────────────────────────────────
 
 /**
- * The template a payment is made by: of those created on or before its date
- * (with 24h of grace), the newest for the same amount, or else the newest.
- * A donor can have two standing orders at once, or a new amount whose
- * standing order the bank hasn't changed yet, and the amount tells which.
+ * The template a payment is made by: the newest of those created on or
+ * before its date (with 24h of grace), whatever its amount. A donor's newest
+ * standing order is how they want their money split now, and a payment of
+ * another amount, one the bank hasn't changed yet, is split the same way.
  */
 export function selectTemplate(
   templates: RecurringTemplate[],
   transactionDate: string,
-  amountCents?: number,
 ): RecurringTemplate | null {
   const limit =
     Date.parse(`${transactionDate.slice(0, 10)}T00:00:00Z`) + 86_400_000;
-  const predating = templates.filter((t) => Date.parse(t.datetime) <= limit);
-  return (
-    predating.find((t) => t.amount === amountCents) ?? predating[0] ?? null
-  );
+  return templates.find((t) => Date.parse(t.datetime) <= limit) ?? null;
 }
 
 export function planRecurringImport(
@@ -521,11 +517,7 @@ export function categorizeStatement(input: StatementInput): StatementReport {
         });
         continue;
       }
-      const template = selectTemplate(
-        donor.templates,
-        txn.date,
-        txn.amountCents,
-      );
+      const template = selectTemplate(donor.templates, txn.date);
       if (!template) {
         report.needsDecision.push({
           transaction: txn,
