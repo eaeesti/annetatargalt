@@ -423,11 +423,7 @@ function planFromTemplateIndex(
   preferredTemplateId?: number,
 ): RecurringImport {
   const templates = index.byDonor.get(donorId) ?? [];
-  const dated = selectTemplate(
-    templates,
-    transaction.date,
-    transaction.amountCents,
-  );
+  const dated = selectTemplate(templates, transaction.date);
   // honour the client's template choice only if it's this donor's AND it also
   // predates the payment; otherwise fall back to the date-selected one
   const preferred =
