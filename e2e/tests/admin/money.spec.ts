@@ -177,3 +177,56 @@ test("a transfer round takes in the donations of a period", async ({
     page.getByRole("link", { name: `#${transferId}`, exact: true }),
   ).toBeVisible();
 });
+
+test("a donation typed in for a line shows what it is, and can't be given a second line", async ({
+  page,
+}, testInfo) => {
+  const code = Date.now().toString().slice(-8);
+  const id = await donate({
+    firstName: "Mai",
+    lastName: `Muu${code}`,
+    email: uniqueEmail(),
+    idCode: idCode(),
+    amount: 25,
+  });
+
+  /** A payment from someone the import doesn't know, for the team to place. */
+  const unknownPayment = (archivingCode: string) => [
+    DONATION_INFO.iban,
+    today(),
+    "EE111000009876543210",
+    `ANNE ANDJA${code}`,
+    "C",
+    "7.00",
+    archivingCode,
+    "Annetus",
+    "EUR",
+    idCode(),
+    archivingCode,
+  ];
+  /** Analyses a statement of one such payment and types `id` in for it. */
+  async function typeIn(archivingCode: string) {
+    const file = testInfo.outputPath(`${archivingCode}.csv`);
+    await writeFile(file, statement([unknownPayment(archivingCode)]));
+    await page.goto("/statement");
+    await page.locator("input[type=file]").setInputFiles(file);
+    await page.getByRole("button", { name: "Analyse" }).click();
+    const row = page.getByRole("row").filter({ hasText: `ANNE ANDJA${code}` });
+    await row.getByPlaceholder("#", { exact: true }).fill(String(id));
+    return row;
+  }
+
+  const first = await typeIn(`B${code}1`);
+  await expect(first).toContainText(`€25.00 · Mai Muu${code}`);
+  await page.getByRole("button", { name: /^Apply \d+ changes?$/ }).click();
+  await expect(page.getByText(/^Applied:/)).toContainText("1 reconciled");
+
+  const second = await typeIn(`B${code}2`);
+  await expect(second).toContainText(
+    `Already on line B${code}1: Apply will refuse it`,
+  );
+  await page.getByRole("button", { name: /^Apply \d+ changes?$/ }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    `Donation #${id} is already on bank line B${code}1`,
+  );
+});

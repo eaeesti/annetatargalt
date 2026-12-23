@@ -427,13 +427,19 @@ export class DonationsRepository {
 
   /**
    * Record the bank transaction ID (LHV "Arhiveerimistunnus") a donation was
-   * reconciled against, and how the match was made.
+   * reconciled against, and how the match was made. A donation already on
+   * another bank line keeps it: a donation's money came in once, and moving
+   * it would leave that line without a donation.
    */
   async setTransactionId(
     id: number,
     transactionId: string,
     source: MatchSource,
-  ): Promise<boolean> {
+  ): Promise<
+    | { ok: true }
+    | { ok: false; reason: "not-found" }
+    | { ok: false; reason: "on-another-line"; transactionId: string }
+  > {
     const updated = await this.database
       .update(donations)
       .set({
@@ -441,9 +447,25 @@ export class DonationsRepository {
         transactionMatchSource: source,
         updatedAt: new Date(),
       })
-      .where(eq(donations.id, id))
+      .where(
+        and(
+          eq(donations.id, id),
+          or(
+            isNull(donations.transactionId),
+            eq(donations.transactionId, transactionId),
+          ),
+        ),
+      )
       .returning({ id: donations.id });
-    return updated.length > 0;
+    if (updated.length > 0) return { ok: true };
+    const donation = await this.findById(id);
+    return donation?.transactionId
+      ? {
+          ok: false,
+          reason: "on-another-line",
+          transactionId: donation.transactionId,
+        }
+      : { ok: false, reason: "not-found" };
   }
 
   /**

@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "../../../../components/ui/button";
 import { Badge } from "../../../../components/ui/badge";
 import { Input } from "../../../../components/ui/input";
 import { EntityLink } from "../../../../components/entity-link";
 import { donationHref, donorHref } from "../../../../lib/entity-links";
+import { isoDay } from "../../../../lib/dates";
 import { euroInputToCents } from "../../../../lib/money";
 import { failureMessage } from "../../../../lib/failure-message";
 import { readJson } from "../../../../lib/read-json";
@@ -82,6 +83,18 @@ type Preview = {
   orgNames: Record<string, string>;
 };
 
+/** A donation typed in for a line, as /api/donations/[id] gives it. */
+type DonationSummary = {
+  id: number;
+  datetime: string;
+  amount: number;
+  finalized: boolean;
+  transactionId: string | null;
+  recurringDonationId: number | null;
+  donorId: number | null;
+  donorName: string | null;
+};
+
 type ApplyResult = {
   created: number;
   reconciled: number;
@@ -113,6 +126,115 @@ function Section({
       </h2>
       <div className="overflow-x-auto rounded-md border">{children}</div>
     </section>
+  );
+}
+
+/**
+ * The donation typed in for a line, looked up once typing stops, so that a
+ * wrong number shows before Apply: its day, amount and donor, and whether
+ * it's already another line's, which Apply refuses.
+ */
+function TypedDonation({
+  value,
+  code,
+  lineCents,
+}: {
+  value: string;
+  code: string;
+  lineCents: number;
+}) {
+  const id = Number(value.replace(/[^0-9]/g, ""));
+  const valid = Number.isInteger(id) && id > 0;
+  const [found, setFound] = useState<{
+    id: number;
+    donation: DonationSummary | null;
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/donations/${id}`, {
+          signal: controller.signal,
+        });
+        if (res.status === 404) {
+          setFound({ id, donation: null, error: `No donation #${id}` });
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(await failureMessage(res, "Couldn't look it up"));
+        }
+        setFound({
+          id,
+          donation: await readJson<DonationSummary>(res),
+          error: null,
+        });
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setFound({
+          id,
+          donation: null,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [id, valid]);
+
+  if (!valid) return null;
+  if (found?.id !== id) {
+    return (
+      <span className="mt-1 block text-xs text-muted-foreground">
+        Looking up…
+      </span>
+    );
+  }
+  const donation = found.donation;
+  if (!donation) {
+    return (
+      <span className="mt-1 block text-xs text-destructive">{found.error}</span>
+    );
+  }
+  const otherLine =
+    donation.transactionId && donation.transactionId !== code
+      ? donation.transactionId
+      : null;
+  return (
+    <span className="mt-1 block text-xs text-muted-foreground">
+      {isoDay(donation.datetime)} ·{" "}
+      <span
+        className={donation.amount !== lineCents ? "text-amber-600" : undefined}
+        title={
+          donation.amount !== lineCents
+            ? `The line is ${eur(lineCents)}`
+            : undefined
+        }
+      >
+        {eur(donation.amount)}
+      </span>{" "}
+      ·{" "}
+      {donation.donorId ? (
+        <EntityLink href={donorHref(donation.donorId)} newTab>
+          {donation.donorName ?? `#${donation.donorId}`}
+        </EntityLink>
+      ) : (
+        "no donor"
+      )}
+      {donation.recurringDonationId && (
+        <> · standing order #{donation.recurringDonationId}</>
+      )}
+      {!donation.finalized && <> · unpaid</>}
+      {otherLine && (
+        <span className="block text-destructive">
+          Already on line {otherLine}: Apply will refuse it
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -611,6 +733,11 @@ export function StatementImport() {
                               [code]: e.target.value,
                             }))
                           }
+                        />
+                        <TypedDonation
+                          value={manualAssign[code] ?? ""}
+                          code={code}
+                          lineCents={n.transaction.amountCents}
                         />
                       </TableCell>
                       <TableCell>

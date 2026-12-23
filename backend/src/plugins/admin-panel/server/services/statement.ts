@@ -833,22 +833,29 @@ export function createStatementService(strapi: Core.Strapi) {
           summary.created++;
         }
 
-        for (const r of payload.reconcile ?? []) {
-          const ok = await donationsRepo.setTransactionId(
-            r.donationId,
-            r.archivingCode,
-            r.source,
+        const link = async (
+          donationId: number,
+          code: string,
+          source: MatchSource,
+        ) => {
+          const result = await donationsRepo.setTransactionId(
+            donationId,
+            code,
+            source,
           );
-          if (!ok) throw new Error(`Donation #${r.donationId} not found`);
+          if (result.ok) return;
+          throw new Error(
+            result.reason === "on-another-line"
+              ? `Donation #${donationId} is already on bank line ${result.transactionId}, so it can't also be ${code}'s`
+              : `Donation #${donationId} not found`,
+          );
+        };
+        for (const r of payload.reconcile ?? []) {
+          await link(r.donationId, r.archivingCode, r.source);
           summary.reconciled++;
         }
         for (const a of payload.cardPayoutAssignments ?? []) {
-          const ok = await donationsRepo.setTransactionId(
-            a.donationId,
-            a.archivingCode,
-            "card-payout",
-          );
-          if (!ok) throw new Error(`Donation #${a.donationId} not found`);
+          await link(a.donationId, a.archivingCode, "card-payout");
           const fee = donationFee.get(a.donationId);
           if (fee !== undefined)
             await donationsRepo.setProcessorFee(a.donationId, fee);
