@@ -145,6 +145,8 @@ export interface ApplyPayload {
     donationId: number;
     archivingCode: string;
     source: MatchSource;
+    /** the line the donation was seen on, to move it from */
+    moveFrom?: string;
   }[];
   /** a preview's recurring import: apply plans it again from the database */
   recurringImports: {
@@ -275,6 +277,10 @@ export function parseApplyPayload(raw: unknown): ApplyPayload {
       donationId: wholeNumber(r, "donationId", "reconcile"),
       archivingCode: text(r.archivingCode),
       source: oneOf(r.source, MATCH_SOURCES) ?? "manual",
+      moveFrom:
+        typeof r.moveFrom === "string" && r.moveFrom !== ""
+          ? r.moveFrom
+          : undefined,
     })),
     recurringImports: items(body, "recurringImports").map((i) => ({
       transaction: parseLine(i.transaction),
@@ -541,6 +547,8 @@ export function createStatementService(strapi: Core.Strapi) {
 
     async apply(request: unknown, userEmail: string) {
       const payload = parseApplyPayload(request);
+      /** donations moved here from the line they were wrongly on */
+      const moved: { donationId: number; from: string; to: string }[] = [];
       const summary = {
         reconciled: 0,
         created: 0,
@@ -548,6 +556,7 @@ export function createStatementService(strapi: Core.Strapi) {
         recorded: 0,
         directionsFilled: 0,
         payoutFeesDerived: 0,
+        moved,
       };
 
       const creditLines = payload.allCredits;
@@ -610,7 +619,7 @@ export function createStatementService(strapi: Core.Strapi) {
       for (const code of ignoreByCode.keys()) {
         if (reconciledCodes.has(code)) {
           throw new Error(
-            `Code ${code} has a donation linked to it — reassign or delete the donation before ignoring the line`,
+            `Code ${code} has a donation linked to it. If the donation belongs to another line, type it in for that line and move it there first`,
           );
         }
       }
@@ -837,13 +846,23 @@ export function createStatementService(strapi: Core.Strapi) {
           donationId: number,
           code: string,
           source: MatchSource,
+          moveFrom?: string,
         ) => {
           const result = await donationsRepo.setTransactionId(
             donationId,
             code,
             source,
+            moveFrom,
           );
-          if (result.ok) return;
+          if (result.ok) {
+            if (result.movedFrom)
+              summary.moved.push({
+                donationId,
+                from: result.movedFrom,
+                to: code,
+              });
+            return;
+          }
           throw new Error(
             result.reason === "on-another-line"
               ? `Donation #${donationId} is already on bank line ${result.transactionId}, so it can't also be ${code}'s`
@@ -851,7 +870,7 @@ export function createStatementService(strapi: Core.Strapi) {
           );
         };
         for (const r of payload.reconcile ?? []) {
-          await link(r.donationId, r.archivingCode, r.source);
+          await link(r.donationId, r.archivingCode, r.source, r.moveFrom);
           summary.reconciled++;
         }
         for (const a of payload.cardPayoutAssignments ?? []) {

@@ -178,7 +178,7 @@ test("a transfer round takes in the donations of a period", async ({
   ).toBeVisible();
 });
 
-test("a donation typed in for a line shows what it is, and can't be given a second line", async ({
+test("a donation typed in for a line shows what it is, and leaves another line only when moved", async ({
   page,
 }, testInfo) => {
   const code = Date.now().toString().slice(-8);
@@ -222,12 +222,17 @@ test("a donation typed in for a line shows what it is, and can't be given a seco
   await expect(page.getByText(/^Applied:/)).toContainText("1 reconciled");
 
   const second = await typeIn(`B${code}2`);
-  await expect(second).toContainText(
-    `Already on line B${code}1: Apply will refuse it`,
-  );
+  await expect(second).toContainText(`Already on line B${code}1`);
   await page.getByRole("button", { name: /^Apply \d+ changes?$/ }).click();
   // By its text: Next.js has an empty alert of its own on every page
   await expect(
     page.getByText(`Donation #${id} is already on bank line B${code}1`),
   ).toBeVisible();
+
+  // Unless it was on the wrong line, and someone moves it
+  await second.getByLabel(`Move it here from line B${code}1`).check();
+  await page.getByRole("button", { name: /^Apply \d+ changes?$/ }).click();
+  await expect(page.getByText(/^Applied:/)).toContainText(
+    "1 reconciled (1 moved from another line)",
+  );
 });

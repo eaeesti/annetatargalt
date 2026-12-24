@@ -102,7 +102,11 @@ type ApplyResult = {
   recorded: number;
   directionsFilled: number;
   payoutFeesDerived: number;
+  moved: { donationId: number; from: string; to: string }[];
 };
+
+/** A donation typed in for a line, to be moved off the line it's on. */
+type Move = { donationId: number; from: string };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -132,16 +136,21 @@ function Section({
 /**
  * The donation typed in for a line, looked up once typing stops, so that a
  * wrong number shows before Apply: its day, amount and donor, and whether
- * it's already another line's, which Apply refuses.
+ * it's already another line's. Apply refuses that one unless it's ticked to
+ * be moved, for a donation that was linked to the wrong line.
  */
 function TypedDonation({
   value,
   code,
   lineCents,
+  move,
+  onMoveChange,
 }: {
   value: string;
   code: string;
   lineCents: number;
+  move: Move | undefined;
+  onMoveChange: (move: Move | null) => void;
 }) {
   const id = Number(value.replace(/[^0-9]/g, ""));
   const valid = Number.isInteger(id) && id > 0;
@@ -230,9 +239,27 @@ function TypedDonation({
       )}
       {!donation.finalized && <> · unpaid</>}
       {otherLine && (
-        <span className="block text-destructive">
-          Already on line {otherLine}: Apply will refuse it
-        </span>
+        <>
+          <span className="block text-destructive">
+            Already on line {otherLine}
+          </span>
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={
+                move?.donationId === donation.id && move.from === otherLine
+              }
+              onChange={(e) =>
+                onMoveChange(
+                  e.target.checked
+                    ? { donationId: donation.id, from: otherLine }
+                    : null,
+                )
+              }
+            />
+            Move it here from line {otherLine}
+          </label>
+        </>
       )}
     </span>
   );
@@ -259,6 +286,9 @@ export function StatementImport() {
   // or create a donation from a donor's recurring template
   const [manualAssign, setManualAssign] = useState<Record<string, string>>({});
   const [manualDonor, setManualDonor] = useState<Record<string, string>>({});
+  // per archivingCode: the donation typed in for it, ticked to be moved here
+  // from the line it's on
+  const [moves, setMoves] = useState<Record<string, Move>>({});
   // archivingCodes whose sender→donor mapping should be persisted
   const [rememberSel, setRememberSel] = useState<Set<string>>(new Set());
 
@@ -282,6 +312,7 @@ export function StatementImport() {
       setIgnoreSel(new Set(p.notADonation.map((t) => t.archivingCode)));
       setManualAssign({});
       setManualDonor({});
+      setMoves({});
       setRememberSel(new Set());
       setPayoutFees({});
       setPayoutIds(
@@ -314,15 +345,26 @@ export function StatementImport() {
   }, [payoutIds]);
 
   const manualAssignments = useMemo(() => {
-    const out: { donationId: number; archivingCode: string; source: string }[] =
-      [];
+    const out: {
+      donationId: number;
+      archivingCode: string;
+      source: string;
+      moveFrom?: string;
+    }[] = [];
     for (const [code, raw] of Object.entries(manualAssign)) {
       const id = Number(raw.replace(/[^0-9]/g, ""));
-      if (Number.isInteger(id) && id > 0)
-        out.push({ donationId: id, archivingCode: code, source: "manual" });
+      if (!Number.isInteger(id) || id <= 0) continue;
+      // a tick for a donation typed in before this one doesn't move this one
+      const move = moves[code];
+      out.push({
+        donationId: id,
+        archivingCode: code,
+        source: "manual",
+        ...(move?.donationId === id && { moveFrom: move.from }),
+      });
     }
     return out;
-  }, [manualAssign]);
+  }, [manualAssign, moves]);
 
   const manualRecurring = useMemo(() => {
     const out: { transaction: BankTxn; donorId: number }[] = [];
@@ -468,8 +510,11 @@ export function StatementImport() {
       {result && (
         <div className="rounded-md border border-green-600/30 bg-green-600/5 p-4 text-sm">
           Applied: <strong>{result.created}</strong> donations created,{" "}
-          <strong>{result.reconciled}</strong> reconciled,{" "}
-          <strong>{result.ignored}</strong> ignored,{" "}
+          <strong>{result.reconciled}</strong> reconciled
+          {result.moved.length > 0 && (
+            <> ({result.moved.length} moved from another line)</>
+          )}
+          , <strong>{result.ignored}</strong> ignored,{" "}
           <strong>{result.recorded}</strong> bank rows recorded
           {result.directionsFilled > 0 && (
             <>
@@ -738,6 +783,13 @@ export function StatementImport() {
                           value={manualAssign[code] ?? ""}
                           code={code}
                           lineCents={n.transaction.amountCents}
+                          move={moves[code]}
+                          onMoveChange={(move) =>
+                            setMoves((m) => {
+                              const { [code]: _, ...rest } = m;
+                              return move ? { ...rest, [code]: move } : rest;
+                            })
+                          }
                         />
                       </TableCell>
                       <TableCell>

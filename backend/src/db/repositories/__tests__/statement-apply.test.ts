@@ -274,6 +274,70 @@ describe("statement apply", () => {
     expect(kept?.transactionMatchSource).toBe("idcode-amount-date");
   });
 
+  it("moves a donation off the line it was seen on, when told to", async () => {
+    await createTestBankTransaction({ archivingCode: "2022071100000001" });
+    const donation = await createTestDonation();
+    await donationsRepository.setTransactionId(
+      donation.id,
+      "2022071100000001",
+      "idcode-amount-date",
+    );
+
+    const summary = await statement.apply(
+      {
+        allCredits: [LINE],
+        reconcile: [
+          {
+            donationId: donation.id,
+            archivingCode: LINE.archivingCode,
+            source: "manual",
+            moveFrom: "2022071100000001",
+          },
+        ],
+      },
+      "team@example.org",
+    );
+
+    const [moved] = await donationsOnLine();
+    expect(moved?.id).toBe(donation.id);
+    expect(moved?.transactionMatchSource).toBe("manual");
+    expect(summary.moved).toEqual([
+      {
+        donationId: donation.id,
+        from: "2022071100000001",
+        to: LINE.archivingCode,
+      },
+    ]);
+  });
+
+  it("doesn't move a donation off a line it wasn't seen on", async () => {
+    await createTestBankTransaction({ archivingCode: "2022071100000001" });
+    const donation = await createTestDonation();
+    await donationsRepository.setTransactionId(
+      donation.id,
+      "2022071100000001",
+      "idcode-amount-date",
+    );
+
+    await expect(
+      statement.apply(
+        {
+          allCredits: [LINE],
+          reconcile: [
+            {
+              donationId: donation.id,
+              archivingCode: LINE.archivingCode,
+              source: "manual",
+              moveFrom: "2022071100000002",
+            },
+          ],
+        },
+        "team@example.org",
+      ),
+    ).rejects.toThrow("already on bank line 2022071100000001");
+    expect(await donationsOnLine()).toHaveLength(0);
+  });
+
   it("refuses one donation typed in for two lines", async () => {
     const other = {
       ...LINE,
