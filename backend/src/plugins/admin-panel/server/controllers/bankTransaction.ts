@@ -148,7 +148,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
                 status: 409,
                 name: "ConflictError",
                 message:
-                  "This code has donations linked to it — reassign or delete them first",
+                  "This code has donations linked to it. If one belongs to another line, type it in for that line in the statement import and move it there first",
               },
             },
             409,

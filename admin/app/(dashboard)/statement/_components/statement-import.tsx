@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "../../../../components/ui/button";
 import { Badge } from "../../../../components/ui/badge";
 import { Input } from "../../../../components/ui/input";
 import { EntityLink } from "../../../../components/entity-link";
 import { donationHref, donorHref } from "../../../../lib/entity-links";
+import { isoDay } from "../../../../lib/dates";
 import { euroInputToCents } from "../../../../lib/money";
 import { failureMessage } from "../../../../lib/failure-message";
 import { readJson } from "../../../../lib/read-json";
@@ -82,6 +83,18 @@ type Preview = {
   orgNames: Record<string, string>;
 };
 
+/** A donation typed in for a line, as /api/donations/[id] gives it. */
+type DonationSummary = {
+  id: number;
+  datetime: string;
+  amount: number;
+  finalized: boolean;
+  transactionId: string | null;
+  recurringDonationId: number | null;
+  donorId: number | null;
+  donorName: string | null;
+};
+
 type ApplyResult = {
   created: number;
   reconciled: number;
@@ -89,7 +102,11 @@ type ApplyResult = {
   recorded: number;
   directionsFilled: number;
   payoutFeesDerived: number;
+  moved: { donationId: number; from: string; to: string }[];
 };
+
+/** A donation typed in for a line, to be moved off the line it's on. */
+type Move = { donationId: number; from: string };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -116,6 +133,138 @@ function Section({
   );
 }
 
+/**
+ * The donation typed in for a line, looked up once typing stops, so that a
+ * wrong number shows before Apply: its day, amount and donor, and whether
+ * it's already another line's. Apply refuses that one unless it's ticked to
+ * be moved, for a donation that was linked to the wrong line.
+ */
+function TypedDonation({
+  value,
+  code,
+  lineCents,
+  move,
+  onMoveChange,
+}: {
+  value: string;
+  code: string;
+  lineCents: number;
+  move: Move | undefined;
+  onMoveChange: (move: Move | null) => void;
+}) {
+  const id = Number(value.replace(/[^0-9]/g, ""));
+  const valid = Number.isInteger(id) && id > 0;
+  const [found, setFound] = useState<{
+    id: number;
+    donation: DonationSummary | null;
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/donations/${id}`, {
+          signal: controller.signal,
+        });
+        if (res.status === 404) {
+          setFound({ id, donation: null, error: `No donation #${id}` });
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(await failureMessage(res, "Couldn't look it up"));
+        }
+        setFound({
+          id,
+          donation: await readJson<DonationSummary>(res),
+          error: null,
+        });
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setFound({
+          id,
+          donation: null,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [id, valid]);
+
+  if (!valid) return null;
+  if (found?.id !== id) {
+    return (
+      <span className="mt-1 block text-xs text-muted-foreground">
+        Looking up…
+      </span>
+    );
+  }
+  const donation = found.donation;
+  if (!donation) {
+    return (
+      <span className="mt-1 block text-xs text-destructive">{found.error}</span>
+    );
+  }
+  const otherLine =
+    donation.transactionId && donation.transactionId !== code
+      ? donation.transactionId
+      : null;
+  return (
+    <span className="mt-1 block text-xs text-muted-foreground">
+      {isoDay(donation.datetime)} ·{" "}
+      <span
+        className={donation.amount !== lineCents ? "text-amber-600" : undefined}
+        title={
+          donation.amount !== lineCents
+            ? `The line is ${eur(lineCents)}`
+            : undefined
+        }
+      >
+        {eur(donation.amount)}
+      </span>{" "}
+      ·{" "}
+      {donation.donorId ? (
+        <EntityLink href={donorHref(donation.donorId)} newTab>
+          {donation.donorName ?? `#${donation.donorId}`}
+        </EntityLink>
+      ) : (
+        "no donor"
+      )}
+      {donation.recurringDonationId && (
+        <> · standing order #{donation.recurringDonationId}</>
+      )}
+      {!donation.finalized && <> · unpaid</>}
+      {otherLine && (
+        <>
+          <span className="block text-destructive">
+            Already on line {otherLine}
+          </span>
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={
+                move?.donationId === donation.id && move.from === otherLine
+              }
+              onChange={(e) =>
+                onMoveChange(
+                  e.target.checked
+                    ? { donationId: donation.id, from: otherLine }
+                    : null,
+                )
+              }
+            />
+            Move it here from line {otherLine}
+          </label>
+        </>
+      )}
+    </span>
+  );
+}
+
 // ── Component ───────────────────────────────────────────────────────────────
 
 export function StatementImport() {
@@ -137,6 +286,9 @@ export function StatementImport() {
   // or create a donation from a donor's recurring template
   const [manualAssign, setManualAssign] = useState<Record<string, string>>({});
   const [manualDonor, setManualDonor] = useState<Record<string, string>>({});
+  // per archivingCode: the donation typed in for it, ticked to be moved here
+  // from the line it's on
+  const [moves, setMoves] = useState<Record<string, Move>>({});
   // archivingCodes whose sender→donor mapping should be persisted
   const [rememberSel, setRememberSel] = useState<Set<string>>(new Set());
 
@@ -160,6 +312,7 @@ export function StatementImport() {
       setIgnoreSel(new Set(p.notADonation.map((t) => t.archivingCode)));
       setManualAssign({});
       setManualDonor({});
+      setMoves({});
       setRememberSel(new Set());
       setPayoutFees({});
       setPayoutIds(
@@ -192,15 +345,26 @@ export function StatementImport() {
   }, [payoutIds]);
 
   const manualAssignments = useMemo(() => {
-    const out: { donationId: number; archivingCode: string; source: string }[] =
-      [];
+    const out: {
+      donationId: number;
+      archivingCode: string;
+      source: string;
+      moveFrom?: string;
+    }[] = [];
     for (const [code, raw] of Object.entries(manualAssign)) {
       const id = Number(raw.replace(/[^0-9]/g, ""));
-      if (Number.isInteger(id) && id > 0)
-        out.push({ donationId: id, archivingCode: code, source: "manual" });
+      if (!Number.isInteger(id) || id <= 0) continue;
+      // a tick for a donation typed in before this one doesn't move this one
+      const move = moves[code];
+      out.push({
+        donationId: id,
+        archivingCode: code,
+        source: "manual",
+        ...(move?.donationId === id && { moveFrom: move.from }),
+      });
     }
     return out;
-  }, [manualAssign]);
+  }, [manualAssign, moves]);
 
   const manualRecurring = useMemo(() => {
     const out: { transaction: BankTxn; donorId: number }[] = [];
@@ -346,8 +510,11 @@ export function StatementImport() {
       {result && (
         <div className="rounded-md border border-green-600/30 bg-green-600/5 p-4 text-sm">
           Applied: <strong>{result.created}</strong> donations created,{" "}
-          <strong>{result.reconciled}</strong> reconciled,{" "}
-          <strong>{result.ignored}</strong> ignored,{" "}
+          <strong>{result.reconciled}</strong> reconciled
+          {result.moved.length > 0 && (
+            <> ({result.moved.length} moved from another line)</>
+          )}
+          , <strong>{result.ignored}</strong> ignored,{" "}
           <strong>{result.recorded}</strong> bank rows recorded
           {result.directionsFilled > 0 && (
             <>
@@ -610,6 +777,18 @@ export function StatementImport() {
                               ...m,
                               [code]: e.target.value,
                             }))
+                          }
+                        />
+                        <TypedDonation
+                          value={manualAssign[code] ?? ""}
+                          code={code}
+                          lineCents={n.transaction.amountCents}
+                          move={moves[code]}
+                          onMoveChange={(move) =>
+                            setMoves((m) => {
+                              const { [code]: _, ...rest } = m;
+                              return move ? { ...rest, [code]: move } : rest;
+                            })
                           }
                         />
                       </TableCell>

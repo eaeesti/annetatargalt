@@ -9,10 +9,13 @@ import type { Core } from "@strapi/strapi";
 import { eq } from "drizzle-orm";
 import { db } from "../../client";
 import { donations, donors, recurringDonations } from "../../schema";
+import { donationsRepository } from "../donations.repository";
 import { donorsRepository } from "../donors.repository";
 import { createStatementService } from "../../../plugins/admin-panel/server/services/statement";
 import {
   cleanDatabase,
+  createTestBankTransaction,
+  createTestDonation,
   createTestDonor,
   createTestRecurringDonation,
   createTestOrganizationRecurringDonation,
@@ -214,6 +217,148 @@ describe("statement apply", () => {
         "team@example.org",
       ),
     ).rejects.toThrow("both imported and ignored");
+    expect(await donationsOnLine()).toHaveLength(0);
+  });
+
+  it("links a donation typed in for a line", async () => {
+    const donation = await createTestDonation({ amount: LINE.amountCents });
+
+    await statement.apply(
+      {
+        allCredits: [LINE],
+        reconcile: [
+          {
+            donationId: donation.id,
+            archivingCode: LINE.archivingCode,
+            source: "manual",
+          },
+        ],
+      },
+      "team@example.org",
+    );
+
+    const [linked] = await donationsOnLine();
+    expect(linked?.id).toBe(donation.id);
+    expect(linked?.transactionMatchSource).toBe("manual");
+  });
+
+  it("refuses a donation that's already on another bank line", async () => {
+    await createTestBankTransaction({ archivingCode: "2022071100000001" });
+    const donation = await createTestDonation();
+    await donationsRepository.setTransactionId(
+      donation.id,
+      "2022071100000001",
+      "idcode-amount-date",
+    );
+
+    await expect(
+      statement.apply(
+        {
+          allCredits: [LINE],
+          reconcile: [
+            {
+              donationId: donation.id,
+              archivingCode: LINE.archivingCode,
+              source: "manual",
+            },
+          ],
+        },
+        "team@example.org",
+      ),
+    ).rejects.toThrow("already on bank line 2022071100000001");
+    const [kept] = await db
+      .select()
+      .from(donations)
+      .where(eq(donations.id, donation.id));
+    expect(kept?.transactionId).toBe("2022071100000001");
+    expect(kept?.transactionMatchSource).toBe("idcode-amount-date");
+  });
+
+  it("moves a donation off the line it was seen on, when told to", async () => {
+    await createTestBankTransaction({ archivingCode: "2022071100000001" });
+    const donation = await createTestDonation();
+    await donationsRepository.setTransactionId(
+      donation.id,
+      "2022071100000001",
+      "idcode-amount-date",
+    );
+
+    const summary = await statement.apply(
+      {
+        allCredits: [LINE],
+        reconcile: [
+          {
+            donationId: donation.id,
+            archivingCode: LINE.archivingCode,
+            source: "manual",
+            moveFrom: "2022071100000001",
+          },
+        ],
+      },
+      "team@example.org",
+    );
+
+    const [moved] = await donationsOnLine();
+    expect(moved?.id).toBe(donation.id);
+    expect(moved?.transactionMatchSource).toBe("manual");
+    expect(summary.moved).toEqual([
+      {
+        donationId: donation.id,
+        from: "2022071100000001",
+        to: LINE.archivingCode,
+      },
+    ]);
+  });
+
+  it("doesn't move a donation off a line it wasn't seen on", async () => {
+    await createTestBankTransaction({ archivingCode: "2022071100000001" });
+    const donation = await createTestDonation();
+    await donationsRepository.setTransactionId(
+      donation.id,
+      "2022071100000001",
+      "idcode-amount-date",
+    );
+
+    await expect(
+      statement.apply(
+        {
+          allCredits: [LINE],
+          reconcile: [
+            {
+              donationId: donation.id,
+              archivingCode: LINE.archivingCode,
+              source: "manual",
+              moveFrom: "2022071100000002",
+            },
+          ],
+        },
+        "team@example.org",
+      ),
+    ).rejects.toThrow("already on bank line 2022071100000001");
+    expect(await donationsOnLine()).toHaveLength(0);
+  });
+
+  it("refuses one donation typed in for two lines", async () => {
+    const other = {
+      ...LINE,
+      archivingCode: "2026100500000002",
+      entryReference: "2",
+    };
+    const donation = await createTestDonation({ amount: LINE.amountCents });
+
+    await expect(
+      statement.apply(
+        {
+          allCredits: [LINE, other],
+          reconcile: [LINE, other].map((line) => ({
+            donationId: donation.id,
+            archivingCode: line.archivingCode,
+            source: "manual",
+          })),
+        },
+        "team@example.org",
+      ),
+    ).rejects.toThrow(`already on bank line ${LINE.archivingCode}`);
     expect(await donationsOnLine()).toHaveLength(0);
   });
 });

@@ -13,6 +13,7 @@ import {
   sql,
   inArray,
   not,
+  type SQL,
 } from "drizzle-orm";
 import { db, type Database } from "../client";
 import {
@@ -427,23 +428,50 @@ export class DonationsRepository {
 
   /**
    * Record the bank transaction ID (LHV "Arhiveerimistunnus") a donation was
-   * reconciled against, and how the match was made.
+   * reconciled against, and how the match was made. A donation already on
+   * another bank line keeps it, as its money came in once, unless `moveFrom`
+   * names that line: then someone saw it there, linked to the wrong line, and
+   * chose to move it.
    */
   async setTransactionId(
     id: number,
     transactionId: string,
     source: MatchSource,
-  ): Promise<boolean> {
-    const updated = await this.database
-      .update(donations)
-      .set({
-        transactionId,
-        transactionMatchSource: source,
-        updatedAt: new Date(),
-      })
-      .where(eq(donations.id, id))
-      .returning({ id: donations.id });
-    return updated.length > 0;
+    moveFrom?: string,
+  ): Promise<
+    | { ok: true; movedFrom: string | null }
+    | { ok: false; reason: "not-found" }
+    | { ok: false; reason: "on-another-line"; transactionId: string }
+  > {
+    const setWhere = (onLine: SQL | undefined) =>
+      this.database
+        .update(donations)
+        .set({
+          transactionId,
+          transactionMatchSource: source,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(donations.id, id), onLine))
+        .returning({ id: donations.id });
+    const linked = await setWhere(
+      or(
+        isNull(donations.transactionId),
+        eq(donations.transactionId, transactionId),
+      ),
+    );
+    if (linked.length > 0) return { ok: true, movedFrom: null };
+    if (moveFrom) {
+      const moved = await setWhere(eq(donations.transactionId, moveFrom));
+      if (moved.length > 0) return { ok: true, movedFrom: moveFrom };
+    }
+    const donation = await this.findById(id);
+    return donation?.transactionId
+      ? {
+          ok: false,
+          reason: "on-another-line",
+          transactionId: donation.transactionId,
+        }
+      : { ok: false, reason: "not-found" };
   }
 
   /**

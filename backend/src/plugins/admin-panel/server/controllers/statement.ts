@@ -52,7 +52,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       await auditLog(
         ctx,
         "statement.apply",
-        `created=${summary.created} reconciled=${summary.reconciled} ignored=${summary.ignored} recorded=${summary.recorded}`,
+        `created=${summary.created} reconciled=${summary.reconciled} ignored=${summary.ignored} recorded=${summary.recorded}` +
+          summary.moved
+            .map((m) => ` moved #${m.donationId} ${m.from} → ${m.to}`)
+            .join(""),
       );
       return ctx.send(summary);
     },
