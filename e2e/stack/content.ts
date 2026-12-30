@@ -196,7 +196,13 @@ export const PAGES: PageContent[] = [
         recurringDonationGuide: "Set up a standing order of <%= amount %>.",
         requiredFieldText: "<%= field %> is required.",
         stillNeededText: "Still needed: <%= items %>.",
-        banks: [{ bank: "swedbank" }, { bank: "seb" }, { bank: "lhv" }],
+        // The last has no standing-order link, as any bank an editor adds
+        banks: [
+          { bank: "swedbank" },
+          { bank: "seb" },
+          { bank: "lhv" },
+          { bank: "Listed bank" },
+        ],
         gift: null,
       },
     ],
