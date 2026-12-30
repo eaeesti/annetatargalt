@@ -3,10 +3,14 @@ import type { Core } from "@strapi/strapi";
 import serviceFactory from "../donation";
 
 const findMany = vi.fn();
+const findBank = vi.fn();
 const service = serviceFactory({
-  // The validation reads only the organizations from Strapi.
+  // The validation reads only the organizations and the banks from Strapi.
   // oxlint-disable-next-line typescript/consistent-type-assertions
-  strapi: { documents: () => ({ findMany }) } as unknown as Core.Strapi,
+  strapi: {
+    documents: () => ({ findMany }),
+    db: { query: () => ({ findOne: findBank }) },
+  } as unknown as Core.Strapi,
 });
 
 function donation(
@@ -78,5 +82,56 @@ describe("validateDonation's organizations", () => {
       reason: "Invalid organization amounts",
     });
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("validateDonation's bank", () => {
+  beforeEach(() => {
+    findMany.mockReset();
+    findMany.mockResolvedValue([{ id: 1, internalId: "org-a", active: true }]);
+    findBank.mockReset();
+    findBank.mockImplementation(async ({ where }) =>
+      where.bank === "Listed bank" ? { id: 1 } : null,
+    );
+  });
+
+  /** A standing order with the bank a request gave, whatever it is. */
+  function validateBank(bank: unknown) {
+    const request: ReturnType<typeof donation> & { bank?: string } = {
+      ...donation([{ organizationInternalId: "org-a", amount: 1000 }]),
+      type: "recurring",
+    };
+    return service.validateDonation(Object.assign(request, { bank }));
+  }
+
+  it("takes a bank with a link, 'other' and none, without asking Strapi", async () => {
+    for (const bank of ["swedbank", "lhv", "seb", "other", "", null]) {
+      expect(await validateBank(bank)).toEqual({ valid: true });
+    }
+    expect(await validateBank(undefined)).toEqual({ valid: true });
+    expect(findBank).not.toHaveBeenCalled();
+  });
+
+  it("takes a bank listed in Strapi", async () => {
+    expect(await validateBank("Listed bank")).toEqual({ valid: true });
+  });
+
+  it("refuses any other text", async () => {
+    for (const bank of ["<img src=x>", "Swedbank", "listed"]) {
+      expect(await validateBank(bank)).toEqual({
+        valid: false,
+        reason: "Invalid bank",
+      });
+    }
+  });
+
+  it("refuses what isn't text, before asking Strapi", async () => {
+    for (const bank of [{ $ne: "x" }, ["lhv"], 1, false]) {
+      expect(await validateBank(bank)).toEqual({
+        valid: false,
+        reason: "Invalid bank",
+      });
+    }
+    expect(findBank).not.toHaveBeenCalled();
   });
 });

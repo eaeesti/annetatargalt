@@ -7,6 +7,7 @@ import {
   shareOf,
   toPayment,
 } from "../../helpers/donation.ts";
+import { donate } from "../../helpers/api.ts";
 import {
   emailsTo,
   orderOnPage,
@@ -717,5 +718,18 @@ test.describe("monthly donation", () => {
     expect(order.get("standingOrder.beneficiaryName")).toBe(
       DONATION_INFO.recipient,
     );
+  });
+
+  test("takes a bank listed in Strapi, and refuses one no form offers", async () => {
+    const order = {
+      firstName: "Muu",
+      lastName: "Pank",
+      amount: 10,
+      type: "recurring" as const,
+    };
+    await donate({ ...order, email: uniqueEmail(), bank: "Listed bank" });
+    await expect(
+      donate({ ...order, email: uniqueEmail(), bank: "Unlisted bank" }),
+    ).rejects.toThrow("Invalid bank");
   });
 });

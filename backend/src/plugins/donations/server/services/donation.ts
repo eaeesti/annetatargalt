@@ -21,7 +21,10 @@ import { format, textIntoParagraphs, sanitize } from "../../../../utils/string";
 import type { Donor } from "../../../../db/schema";
 import type { GiftInput } from "../../../../utils/gift";
 import { describeError } from "../../../../utils/describe-error";
-import { publishedCampaignDates } from "../../../../strapi-internals";
+import {
+  publishedCampaignDates,
+  strapiTable,
+} from "../../../../strapi-internals";
 import {
   donorsRepository,
   donationsRepository,
@@ -106,6 +109,26 @@ async function excludedFromSums(strapi: Core.Strapi): Promise<string[]> {
   ].filter((id): id is string => Boolean(id));
 }
 
+/**
+ * Whether a standing order's bank is one a form offers: one with a
+ * standing-order link, one listed in Strapi, where an organization can add
+ * any bank, or "other". A form on another site may send none.
+ */
+async function isOfferedBank(
+  strapi: Core.Strapi,
+  bank: unknown,
+): Promise<boolean> {
+  if (bank === undefined || bank === null || bank === "") return true;
+  // Before it's looked up: an object would be read as a query of its own
+  if (typeof bank !== "string") return false;
+  if (bank === "other" || oneOf(bank, BANKS)) return true;
+  const listed = await strapiTable<{ id: number }>(
+    strapi,
+    "elements.bank-icon",
+  ).findOne({ where: { bank }, select: ["id"] });
+  return listed !== null;
+}
+
 // ─── Service ─────────────────────────────────────────────────────────────────
 
 /** The most organizations one donation can be split between. */
@@ -178,6 +201,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
           reason: `Invalid payment method: ${donation.paymentMethod}`,
         };
       }
+    } else if (!(await isOfferedBank(strapi, donation.bank))) {
+      return { valid: false, reason: "Invalid bank" };
     }
 
     if (donation.companyName || donation.companyCode) {
